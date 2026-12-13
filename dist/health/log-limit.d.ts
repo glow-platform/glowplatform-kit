@@ -18,3 +18,8 @@ export declare function describeError(error: unknown): {
 };
 /** Postgres SQLSTATE classes and Node socket codes that mean "could not reach or log in to the database". */
 export declare function isConnectionError(error: unknown): boolean;
+/**
+ * True when `error`, or an error in its `cause` chain, is a connection the network reset (`ECONNRESET`): the
+ * glow-platform#2678 case, a pooled connection dropped on the path to Postgres. Never throws.
+ */
+export declare function isConnectionReset(error: unknown): boolean;

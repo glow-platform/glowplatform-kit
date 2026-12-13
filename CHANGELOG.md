@@ -2,7 +2,70 @@
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
-## Unreleased
+## 0.14.5 (2026-12-13)
+
+A patch version: nothing in the package's code changes from 0.14.4.
+
+- **The public package's repository link names its new home**, `glow-platform/glowplatform-kit`.
+
+## 0.14.4 (2026-12-12)
+
+A patch version: nothing is breaking and there is no schema change. A database connection that the network dropped
+while it was unused, for a second or more, no longer fails the next request, tick or job.
+
+- **A pooled connection that died while idle no longer fails a request, a tick or a job**. The
+  network resets idle connections now and then, and the next caller got the dead one: `read ECONNRESET`. A connection
+  unused for a second or more now answers `select 1` before it is handed out; one that does not is destroyed and the next
+  is tried, up to a new one. The caller's statement has not been sent yet, so nothing runs twice, writes and transactions
+  included, and no statement is ever retried. It costs one round trip, only after that second. A connection lost while a
+  statement or an open transaction is using it still fails as before. Each dead connection is logged at `warn`, with the
+  existing line `idle database connection lost`.
+- **`glow-kit seed` writes its log lines to stderr**. Stdout now holds only the result, one line of JSON. Before, a
+  log line still buffered at exit could follow the result, and whoever read the last line got the wrong one. A script
+  that looks for the seed's log lines must read stderr.
+
+## 0.14.3 (2026-12-12)
+
+A patch version: nothing is breaking and there is no schema change. One pooled Postgres connection that the network
+reset no longer turns `/health` into a 503 and an error alert. The Kit's own tests and tools now run on Node 24.23.0;
+the Node versions an App may use are unchanged.
+
+- **`/health` retries once on a reset connection**. When the network resets a pooled
+  Postgres connection (`ECONNRESET`, as through the VPC connector `glow-conn`), opening `/health`'s session fails on
+  its first query, and every check failed with it: several ERROR lines, a 503 and the App's error alert, for one
+  connection the pool replaces. That failed open destroys the client, and `/health` now opens a new one once, logging
+  the retry at `warn`. A check whose own query is reset after the session opened gets the same: one new connection
+  per run, the check runs once more on it, and the checks after it use it too. A reset on a retry too is ERROR and 503
+  as before; any other failure is not retried.
+
+## 0.14.2 (2026-12-11)
+
+A patch version: nothing is breaking and there is no schema change. An App that runs under tsx can start from its
+bundle again on a 512 Mi service.
+
+- **A bundle starts without tsx**. An App that runs from source with
+  `NODE_OPTIONS=--import=tsx` kept tsx's loader when `glow-kit start` or `worker` picked its bundle, and the loader
+  transformed the whole bundle on import: StockGlow's 9.9 MB `server.mjs` needed about 720 MB of heap and its
+  release candidate ran out of memory on a 512 Mi service. When tsx is loaded, the bundle now runs in a fresh Node
+  without it, every other option (the heap size above all) kept, in place of the process where Node has
+  `process.execve` and as a child otherwise. Measured on StockGlow `f4cef9b` at `--max-old-space-size=256`: out of
+  memory before, listening at 146 MB RSS after. Starts without tsx, and starts from source, are unchanged.
+
+## 0.14.1 (2026-12-11)
+
+A patch version: nothing is breaking and there is no schema change. A `shop/update` for a Shop that never opened the
+App stops raising the dead-letter alert.
+
+- **`shop/update` for a Shop with no row ends `ignored`, not `dead`**. A Shop that has the App
+  installed in Shopify but never opened it has no `shopifyShop` row, and Shopify sends it `shop/update` about every
+  15 minutes. Each one was held for `NO_SHOP_HOLD_MS` and then dead-lettered, which raised the "webhook dead
+  letters" alert every time. After the hold it now ends `ignored` with one `info` line and no alert; the install
+  reads the same shop fields when it creates the row. Every other topic, every other error, and uninstalled Shops
+  behave as before. No schema change.
+- **`check-portability` knows the Kit's public name**. The `kit-testing-import` and
+  `kit-adapter-import` rules matched only `glow-kit/` paths, so an App that imports the Kit as `@glowplatform/kit`
+  could import `@glowplatform/kit/testing` outside its tests, or a Host adapter, without a violation. Both names are
+  checked now. An App on the public package that did either gets a new violation.
 
 ## 0.14.0 (2026-12-08)
 

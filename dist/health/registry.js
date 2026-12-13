@@ -1,3 +1,4 @@
+import { isConnectionReset } from "./log-limit.js";
 export const HEALTH_SLOTS = ["inboxLag", "dlq", "scheduleFreshness"];
 export const CHECK_FAILED = "check failed";
 export const CHECK_TIMED_OUT = "check timed out";
@@ -29,13 +30,25 @@ export class HealthRegistry {
         const out = {};
         for (const [name, { check }] of this.#checks) {
             let timer;
-            try {
-                const result = await Promise.race([
+            const attempt = () => {
+                clearTimeout(timer);
+                return Promise.race([
                     Promise.resolve().then(() => check(ctx)),
                     new Promise((_, reject) => {
                         timer = setTimeout(() => reject(new CheckTimeout(`timed out after ${timeoutMs} ms`)), timeoutMs);
                     }),
                 ]);
+            };
+            try {
+                let result;
+                try {
+                    result = await attempt();
+                }
+                catch (error) {
+                    if (error instanceof CheckTimeout || !isConnectionReset(error) || !(await session?.renew?.(error)))
+                        throw error;
+                    result = await attempt();
+                }
                 out[name] = normalise(result);
             }
             catch (error) {

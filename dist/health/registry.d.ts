@@ -17,6 +17,11 @@ export type HealthCheck = (ctx?: HealthCheckContext) => HealthCheckResult | Prom
 export interface HealthRunSession extends HealthCheckContext {
     /** Called when a check times out: its query is still running on the client, so the client must go. */
     abandon?(reason: Error): void;
+    /**
+     * A check failed because the network reset the session's connection (glow-platform#2678): replace the client with
+     * a new one. Resolves true if the check should run once more on it. The session allows this once per run.
+     */
+    renew?(reason: unknown): Promise<boolean>;
 }
 /** Slots that exist from day one so the /health shape is stable; each reports "not configured" until its module registers. */
 export declare const HEALTH_SLOTS: readonly ["inboxLag", "dlq", "scheduleFreshness"];

@@ -1,6 +1,6 @@
 {
   "name": "@glowplatform/kit",
-  "version": "0.14.0",
+  "version": "0.14.5",
   "description": "Glow Kit: the host-agnostic, Gadget-compatible App runtime for Glow Platform",
   "private": false,
   "type": "module",
@@ -10,7 +10,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/victoriagarland-design/glowplatform-kit.git"
+    "url": "git+https://github.com/glow-platform/glowplatform-kit.git"
   },
   "exports": {
     "./tsconfig.compat.json": "./tsconfig.compat.json",

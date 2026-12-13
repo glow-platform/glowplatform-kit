@@ -11,6 +11,10 @@ export declare const POOL_WARMUP_TIMEOUT_MS = 2000;
 export declare const QUERY_TIMEOUT_MS = 35000;
 /** Idle time before the first TCP keepalive probe (`keepAliveInitialDelayMillis`). */
 export declare const KEEPALIVE_INITIAL_DELAY_MS = 10000;
+/** A connection unused for this long is checked before it is handed out; one used since is taken as alive. */
+export declare const IDLE_CHECK_AFTER_MS = 1000;
+/** How long that check may take before the connection counts as lost. */
+export declare const IDLE_CHECK_TIMEOUT_MS = 1000;
 /** True when `error` is node-postgres giving up on a query at `query_timeout`. */
 export declare function isQueryTimeout(error: unknown): boolean;
 /** Checkout failed before a client was handed out: no statement was sent. */

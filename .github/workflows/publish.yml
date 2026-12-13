@@ -1,5 +1,5 @@
 # The public mirror's own publish workflow. The Kit's export places this file at
-# .github/workflows/publish.yml in victoriagarland-design/glowplatform-kit; the leak scan refuses any
+# .github/workflows/publish.yml in glow-platform/glowplatform-kit; the leak scan refuses any
 # other .github/ file, and this one unless it is byte-identical to the reviewed template.
 #
 # The mirror holds the package exactly as npm publishes it (dist/ already built), so this workflow

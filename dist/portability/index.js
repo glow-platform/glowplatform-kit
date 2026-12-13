@@ -11,8 +11,8 @@ export const FORBIDDEN_IMPORTS = [
         why: "Google Cloud clients belong to the Host adapter; App code uses the Kit's files, queue and auth APIs",
         dependency: true,
     },
-    { rule: "kit-adapter-import", test: /glow-kit\/(?:.*\/)?adapters(?:\/|$)/, why: "only `glow-kit start` loads a Host adapter", dependency: false },
-    { rule: "kit-testing-import", test: /glow-kit\/testing(?:\/|$)/, why: "the Seam A harness is for tests only (test/, *.test.*, *.spec.*)", dependency: false },
+    { rule: "kit-adapter-import", test: /(?:glow-kit|@glowplatform\/kit)\/(?:.*\/)?adapters(?:\/|$)/, why: "only `glow-kit start` loads a Host adapter", dependency: false },
+    { rule: "kit-testing-import", test: /(?:glow-kit|@glowplatform\/kit)\/testing(?:\/|$)/, why: "the Seam A harness is for tests only (test/, *.test.*, *.spec.*)", dependency: false },
 ];
 export function isTestFile(file) {
     return /(?:^|[\\/])(?:test|tests|__tests__)[\\/]/.test(file) || /\.(?:test|spec)\.[^/\\]+$/.test(file);

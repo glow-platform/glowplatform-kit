@@ -8,6 +8,8 @@ export const CONNECT_TIMEOUT_MS = 5_000;
 export const POOL_WARMUP_TIMEOUT_MS = 2_000;
 export const QUERY_TIMEOUT_MS = 35_000;
 export const KEEPALIVE_INITIAL_DELAY_MS = 10_000;
+export const IDLE_CHECK_AFTER_MS = 1_000;
+export const IDLE_CHECK_TIMEOUT_MS = 1_000;
 const QUERY_READ_TIMEOUT = "Query read timeout";
 export function isQueryTimeout(error) {
     return error instanceof Error && error.message === QUERY_READ_TIMEOUT;
@@ -114,6 +116,8 @@ export async function createDatabase(host, ctx, logger) {
     let failures = 0;
     let retryAt = 0;
     let ended = false;
+    const lastUsed = new WeakMap();
+    const connectionLost = (err) => logger.warn({ err: { message: err.message, code: err.code } }, "idle database connection lost");
     const open = () => {
         if (ended)
             return Promise.reject(new Error("the database pool is closed"));
@@ -127,7 +131,9 @@ export async function createDatabase(host, ctx, logger) {
                 if (ended)
                     throw new Error("the database pool is closed");
                 const created = new pg.Pool(config);
-                created.on("error", (err) => logger.warn({ err: { message: err.message, code: err.code } }, "idle database connection lost"));
+                created.on("error", connectionLost);
+                created.on("connect", (client) => void lastUsed.set(client, performance.now()));
+                created.on("release", (_err, client) => void lastUsed.set(client, performance.now()));
                 if (failures)
                     logger.info({ attempts: failures + 1 }, "database configured after retrying");
                 pool = created;
@@ -157,16 +163,26 @@ export async function createDatabase(host, ctx, logger) {
     await warmPool();
     const connect = async () => {
         const ready = await open();
-        try {
-            return await ready.connect();
-        }
-        catch (error) {
-            throw markFromDatabase(new PoolAcquisitionError(error));
+        for (let blackHole = false;;) {
+            let client;
+            try {
+                client = await ready.connect();
+            }
+            catch (error) {
+                throw markFromDatabase(new PoolAcquisitionError(error));
+            }
+            if (performance.now() - (lastUsed.get(client) ?? -Infinity) < IDLE_CHECK_AFTER_MS)
+                return client;
+            const lost = await checkIdle(client, blackHole);
+            if (!lost)
+                return client;
+            blackHole ||= isQueryTimeout(lost);
+            connectionLost(lost);
         }
     };
     return {
         query: (text, params, options) => runQuery(connect, text, params, options),
-        ping: (timeoutMs) => ping(open, timeoutMs),
+        ping: (timeoutMs) => ping(connect, timeoutMs),
         warmPool,
         transaction: (fn, options) => runTransaction(connect, fn, options),
         connect,
@@ -175,6 +191,21 @@ export async function createDatabase(host, ctx, logger) {
             await pool?.end();
         },
     };
+}
+async function checkIdle(client, giveUp) {
+    const sink = () => { };
+    client.on("error", sink);
+    try {
+        if (giveUp)
+            throw new Error("not checked: another idle connection did not answer");
+        await client.query({ text: "select 1", query_timeout: IDLE_CHECK_TIMEOUT_MS });
+        client.off("error", sink);
+        return null;
+    }
+    catch (error) {
+        client.release(error);
+        return error;
+    }
 }
 async function runQuery(connect, text, params, options = {}) {
     const client = await connect();
@@ -271,7 +302,7 @@ function warmPoolConnections(open, timeoutMs, logger) {
         })().catch((error) => finish(error));
     });
 }
-function ping(open, timeoutMs) {
+function ping(connect, timeoutMs) {
     return new Promise((resolve, reject) => {
         const started = performance.now();
         let settled = false;
@@ -287,7 +318,7 @@ function ping(open, timeoutMs) {
             reject(new Error(`timed out after ${timeoutMs} ms`));
         }, timeoutMs);
         (async () => {
-            const acquired = await (await open()).connect();
+            const acquired = await connect();
             if (settled)
                 return acquired.release();
             client = acquired;

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import pino from "pino";
 import { checkTypes, DEFAULT_SKIP, diffSnapshots, fillFromDonor, introspectApp, loadGadgetModels, PORT_SCHEMA_CONFIG, portSchema, portSchemaFromDir, PortSchemaError, readPortSchemaConfig } from "../codegen/index.js";
 import { checkPortability, formatViolations } from "../portability/index.js";
 import { createDatabase, oneOffEnv } from "../db/database.js";
@@ -208,7 +209,7 @@ async function seedCommand(args) {
     try {
         const adapter = pickAdapter(env.GLOW_ADAPTER);
         const ctx = { appId: app.id, release: releaseOf(env), env };
-        const logger = redactLogger(adapter.createLogger(ctx));
+        const logger = redactLogger(pino({ level: env.LOG_LEVEL ?? "info", base: { app: app.id, release: ctx.release } }, process.stderr));
         try {
             db = await createDatabase(adapter, ctx, logger);
         }

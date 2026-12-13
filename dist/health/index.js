@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { intFromEnv, missingEnv } from "../config/env.js";
-import { DB_UNREACHABLE, describeError, logLimiter } from "./log-limit.js";
+import { DB_UNREACHABLE, describeError, isConnectionReset, logLimiter } from "./log-limit.js";
 import { HEALTH_STATEMENT_TIMEOUT_MS, openHealthSession } from "./session.js";
 export { CHECK_FAILED, CHECK_TIMED_OUT, HEALTH_SLOTS, HealthRegistry, } from "./registry.js";
 export { HEALTH_STATEMENT_TIMEOUT_MS } from "./session.js";
@@ -26,6 +26,17 @@ export function healthModule(opts) {
                     return;
                 kit.logger.error({ err }, "/health: database unreachable");
             };
+            const withResetRetry = async (attempt) => {
+                try {
+                    return await attempt();
+                }
+                catch (error) {
+                    if (!isConnectionReset(error))
+                        throw error;
+                    kit.logger.warn({ err: describeError(error) }, "/health: a pooled database connection was reset; retrying once with a new one");
+                    return attempt();
+                }
+            };
             const logCheckError = (name, error) => {
                 if (!shouldLog(`check:${name}`))
                     return;
@@ -44,9 +55,29 @@ export function healthModule(opts) {
                 if (kit.db.connect) {
                     const connect = kit.db.connect.bind(kit.db);
                     try {
-                        session = await openHealthSession(connect, { timeoutMs: HEALTH_TIMEOUT_MS, statementTimeoutMs: HEALTH_STATEMENT_TIMEOUT_MS });
+                        session = await withResetRetry(() => openHealthSession(connect, { timeoutMs: HEALTH_TIMEOUT_MS, statementTimeoutMs: HEALTH_STATEMENT_TIMEOUT_MS }));
                         db = { ok: true, latencyMs: session.latencyMs };
-                        runSession = { db: session.db, abandon: session.abandonIfBusy };
+                        let current = session;
+                        let renewed = false;
+                        runSession = {
+                            db: { query: ((text, params) => current.db.query(text, params)) },
+                            abandon: (reason) => current.abandonIfBusy(reason),
+                            renew: async (reason) => {
+                                if (renewed)
+                                    return false;
+                                renewed = true;
+                                kit.logger.warn({ err: describeError(reason) }, "/health: a pooled database connection was reset during a check; retrying the check once with a new one");
+                                current.abandon(reason instanceof Error ? reason : new Error("connection reset"));
+                                try {
+                                    current = await openHealthSession(connect, { timeoutMs: HEALTH_TIMEOUT_MS, statementTimeoutMs: HEALTH_STATEMENT_TIMEOUT_MS });
+                                    session = current;
+                                    return true;
+                                }
+                                catch {
+                                    return false;
+                                }
+                            },
+                        };
                     }
                     catch (error) {
                         logDbError(error);
@@ -56,7 +87,7 @@ export function healthModule(opts) {
                     }
                 }
                 else {
-                    db = await kit.db.ping(HEALTH_TIMEOUT_MS).then((latencyMs) => ({ ok: true, latencyMs }), (error) => {
+                    db = await withResetRetry(() => kit.db.ping(HEALTH_TIMEOUT_MS)).then((latencyMs) => ({ ok: true, latencyMs }), (error) => {
                         logDbError(error);
                         return { ok: false, latencyMs: Math.round(performance.now() - started), error: DB_UNREACHABLE };
                     });

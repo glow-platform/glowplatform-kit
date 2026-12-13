@@ -49,3 +49,17 @@ export function isConnectionError(error) {
         return false;
     return true;
 }
+export function isConnectionReset(error) {
+    let e = error;
+    for (let depth = 0; depth < 5 && e != null; depth++) {
+        try {
+            if (e.code === "ECONNRESET")
+                return true;
+            e = e.cause;
+        }
+        catch {
+            return false;
+        }
+    }
+    return false;
+}
