@@ -2,6 +2,18 @@
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
+## 0.14.6 (2026-12-13)
+
+A patch version: nothing is breaking and there is no schema change. Both changes are about webhooks that wait.
+
+- **A jobs tick no longer ends while one Shop's webhooks still wait**. When the jobs of one Shop finished while the
+  tick was asking for more, the tick could read that as "nothing left" and stop, and the rest waited for the next
+  minute's tick. It now stops only when nothing was running before it asked.
+- **`/health` no longer counts a webhook held for an unopened store as delay**. A store that installed the App and never
+  opened it has no `shopifyShop` row, so its webhooks are held for a while and then dropped on purpose. They are now
+  left out of the inbox's `lagSeconds` and reported as `held`, for at most 30 minutes each; `received` still counts them all.
+  A held webhook logs one `info` line on its first attempt, in place of two warnings on every attempt.
+
 ## 0.14.5 (2026-12-13)
 
 A patch version: nothing in the package's code changes from 0.14.4.

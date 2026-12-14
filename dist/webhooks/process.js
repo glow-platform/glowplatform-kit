@@ -1,6 +1,7 @@
 import { LOG_REPEAT_INTERVAL_MS, logLimiter } from "../health/log-limit.js";
 import { capture, reportingOn } from "../report/reporter.js";
 import { INTERNAL } from "../tenancy/index.js";
+import { expectedRetry } from "../jobs/expected-retry.js";
 import { WEBHOOK_RETRY_LIMIT } from "./store.js";
 import { COMPLIANCE_TOPICS } from "./types.js";
 import { createUpsert, noUpsert, UpsertError } from "./upsert.js";
@@ -156,6 +157,11 @@ export class Processor {
             await db
                 .query(`update kit.webhook_inbox set last_error = $2, updated_at = $3 where id = $1 and status = 'received'`, [row.id, message, this.#now()])
                 .catch((e) => logger.warn({ err: { message: e.message } }, "could not record the webhook error"));
+            if (error instanceof UpsertError && error.noShop) {
+                if (row.attempts === 1)
+                    logger.info("no shopifyShop row yet: held and retried; it ends by itself if the Shop never opens the App");
+                throw expectedRetry(error);
+            }
             logger.warn({ err: { message } }, "webhook handler failed; it will be retried");
             throw error;
         }

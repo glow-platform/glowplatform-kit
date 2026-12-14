@@ -1,6 +1,10 @@
 import { DB_UNREACHABLE, isConnectionError, logLimiter } from "../health/log-limit.js";
+import { NO_SHOP_HOLD_MS } from "./process.js";
+import { WEBHOOK_RETRIES } from "./store.js";
+import { NO_SHOP_YET } from "./upsert.js";
 export const LAG_BEHIND_SECONDS = 15 * 60;
 export const LAG_STALLED_SECONDS = 60 * 60;
+export const HELD_MAX_SECONDS = (NO_SHOP_HOLD_MS + WEBHOOK_RETRIES.maxInterval) / 1000 + 5 * 60;
 export const DLQ_RECENT_WINDOW_HOURS = 24;
 export const DLQ_SOFT_CAP = 10_000;
 export const DLQ_OVER_SOFT_CAP = "webhook dead letters past the soft cap";
@@ -27,12 +31,15 @@ function failure(check, error, logger, shouldLog) {
 }
 export async function inboxLag(db, now, logger, shouldLog = limiterFor(db)) {
     try {
-        const { rows } = await db.query(`select count(*)::int as received, extract(epoch from ($1::timestamptz - min(queued_at)))::float8 as lag
-         from kit.webhook_inbox where status = 'received'`, [new Date(now).toISOString()]);
+        const { rows } = await db.query(`select count(*)::int as received, (count(*) filter (where held))::int as held,
+              extract(epoch from ($1::timestamptz - min(queued_at) filter (where not held)))::float8 as lag
+         from (select queued_at, coalesce(last_error like '%' || $2::text, false) and queued_at > $1::timestamptz - make_interval(secs => $3) as held
+                 from kit.webhook_inbox where status = 'received') r`, [new Date(now).toISOString(), NO_SHOP_YET, HELD_MAX_SECONDS]);
         const received = Number(rows[0]?.received ?? 0);
+        const held = Number(rows[0]?.held ?? 0);
         const lagSeconds = Math.max(0, Math.round(Number(rows[0]?.lag ?? 0)));
         const status = lagSeconds > LAG_STALLED_SECONDS ? "stalled" : lagSeconds > LAG_BEHIND_SECONDS ? "behind" : "ok";
-        return { ok: status !== "stalled", status, lagSeconds, received, behindAfterSeconds: LAG_BEHIND_SECONDS, stalledAfterSeconds: LAG_STALLED_SECONDS };
+        return { ok: status !== "stalled", status, lagSeconds, received, held, behindAfterSeconds: LAG_BEHIND_SECONDS, stalledAfterSeconds: LAG_STALLED_SECONDS };
     }
     catch (error) {
         return failure("inboxLag", error, logger, shouldLog);

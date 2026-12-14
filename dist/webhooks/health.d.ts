@@ -3,6 +3,8 @@ import type { Database, Queryable } from "../db/database.js";
 import type { HealthCheckResult } from "../health/registry.js";
 export declare const LAG_BEHIND_SECONDS: number;
 export declare const LAG_STALLED_SECONDS: number;
+/** How long a row can wait on a missing shopifyShop row: the hold, the longest retry delay after it, and 5 minutes for that attempt to run. */
+export declare const HELD_MAX_SECONDS: number;
 export declare const DLQ_RECENT_WINDOW_HOURS = 24;
 /** More dead rows than this marks `dlq` "too many dead letters" and logs DLQ_OVER_SOFT_CAP (glow-kit#105); /health stays 200. */
 export declare const DLQ_SOFT_CAP = 10000;

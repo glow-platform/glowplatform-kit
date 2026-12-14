@@ -1,5 +1,6 @@
 import { PgBoss } from "pg-boss";
 import { glowEnvOf, intFromEnv } from "../config/env.js";
+import { isExpectedRetry } from "./expected-retry.js";
 import { POOL_DEFAULT_MAX } from "../db/database.js";
 import { DB_UNREACHABLE, describeError, isConnectionError, logLimiter } from "../health/log-limit.js";
 import { capture, flushReports, reportingOn, reportsPending, withReportContext } from "../report/reporter.js";
@@ -468,7 +469,7 @@ export class Jobs {
             this.#counts.failed += 1;
             const message = logSafeMessage(error, { name: false });
             const code = errorCode(error);
-            logger.warn({ err: { message, code } }, "job failed");
+            logger[isExpectedRetry(error) ? "debug" : "warn"]({ err: { message, code } }, "job failed");
             const limit = job.retryLimit;
             const final = typeof limit === "number" && job.retryCount >= limit;
             if (final && !WEBHOOK_QUEUES.includes(job.name))
@@ -580,10 +581,13 @@ export class Jobs {
                 budgetExhausted = true;
                 break;
             }
+            const idle = this.#inFlight.size === 0;
             const n = this.#inFlight.size < this.#concurrency ? await this.#pollOnce() : 0;
             if (n === 0) {
-                if (this.#inFlight.size === 0)
+                if (idle)
                     break;
+                if (this.#inFlight.size === 0)
+                    continue;
                 await Promise.race([Promise.race(this.#inFlight), delay(Math.max(0, deadline - performance.now()))]);
             }
         }
