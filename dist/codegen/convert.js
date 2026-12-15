@@ -263,9 +263,10 @@ function convertField(model, field, def, names, fields, options, warnings, origi
         }
         case "hasMany":
         case "hasOne": {
-            const child = def.children;
+            const key = type === "hasOne" ? "child" : "children";
+            const child = def[key];
             if (!child)
-                throw new PortSchemaError(`${model}.${field}: ${type} without children`);
+                throw new PortSchemaError(`${model}.${field}: ${type} without ${key}`);
             return { relation: { kind: type, field, model: child.model, inverseField: child.belongsToField } };
         }
         case "hasManyThrough": {

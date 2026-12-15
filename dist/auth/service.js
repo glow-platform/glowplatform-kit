@@ -6,11 +6,13 @@ import { AdminGuard } from "./admin-guard.js";
 import { AuthSchemaError, ShopifyAuthError, TokenKeyError, scrub } from "./errors.js";
 import { verifySessionToken } from "./session-token.js";
 import { parseShop } from "./shop.js";
-import { ShopifyClient } from "./shopify-client.js";
+import { SendRefused, ShopifyClient } from "./shopify-client.js";
 import { TokenGuard } from "./token-guard.js";
 import { AUTH_SCHEMA_SQL, TokenStore } from "./store.js";
 export const AUTH_LOCK_CLASS = 0x4b415554;
 export const DEFAULT_REFRESH_MARGIN_SECONDS = 300;
+export const CLOSED_CONFIRM_SECONDS = 3600;
+export const CLOSED_RETRY_SECONDS = 12 * 3600;
 export const DEFAULT_LOCK_TIMEOUT_MS = 15_000;
 export const BACKGROUND_REFRESH_MIN_LIFE_MS = 60_000;
 export const STALE_TOKEN_MIN_LIFE_MS = 15_000;
@@ -36,6 +38,7 @@ export class ShopifyAuth {
     #inflight = new Map();
     #background = new Set();
     #schemaLoggedAt = 0;
+    #recordClosed = false;
     constructor(cfg) {
         this.#cfg = cfg;
         this.apiKey = cfg.apiKey;
@@ -87,6 +90,9 @@ export class ShopifyAuth {
         });
     }
     async getAccessToken(shop) {
+        return (await this.#activeToken(shop)).token;
+    }
+    async #activeToken(shop) {
         const s = this.#shop(shop);
         await this.ensureSchema();
         const row = await this.store.read(this.#cfg.db, s);
@@ -94,14 +100,15 @@ export class ShopifyAuth {
             throw new ShopifyAuthError("no_token", s, "no token set is stored for this shop");
         if (row.status !== "active")
             throw this.#terminalError(row);
+        const stored = { token: row.tokens.accessToken, noted: row.failureCode === "shop_unavailable" };
         if (this.#usable(row.tokens))
-            return row.tokens.accessToken;
+            return stored;
         if (!row.tokens.refreshToken && this.#cfg.migrateNonExpiring === false)
-            return row.tokens.accessToken;
+            return stored;
         const cooling = this.#tokenGuard.coolingFor(s);
         if (cooling) {
             if (this.#staleUsable(row.tokens))
-                return row.tokens.accessToken;
+                return stored;
             throw new ShopifyAuthError("shopify_unreachable", s, `the last token refresh for this shop failed; not trying again for ${Math.ceil(cooling / 1000)} s`, { retryAfterMs: cooling });
         }
         try {
@@ -117,12 +124,71 @@ export class ShopifyAuth {
             if (!this.#staleUsable(row.tokens))
                 throw error;
             this.#log.warn({ shop: s, code: error.code, shopifyStatus: error.shopifyStatus, accessTokenExpiresAt: row.tokens.accessTokenExpiresAt?.toISOString() ?? null }, "auth: token refresh failed; using the stored token while it lasts");
-            return row.tokens.accessToken;
+            return stored;
         }
         const fresh = await this.store.read(this.#cfg.db, s);
         if (!fresh)
             throw new ShopifyAuthError("no_token", s, "the token set was deleted while refreshing");
         if (fresh.status !== "active")
+            throw this.#terminalError(fresh);
+        return { token: fresh.tokens.accessToken, noted: fresh.failureCode === "shop_unavailable" };
+    }
+    recordClosedShops() {
+        this.#recordClosed = true;
+    }
+    async #noteClosed(shop, error) {
+        if (!this.#recordClosed)
+            return;
+        try {
+            const db = this.#cfg.db;
+            if (await this.store.noteUnavailable(db, shop, error.shopifyStatus ?? null, error.message)) {
+                this.#log.info({ shop, shopifyStatus: error.shopifyStatus }, "auth: the Admin API says this store is unavailable; noted, and recorded if it still says so in an hour");
+                return;
+            }
+            if (!(await this.store.unavailableDue(db, shop, CLOSED_CONFIRM_SECONDS)))
+                return;
+            await this.#lockedOk(shop, async (tx) => {
+                if (await this.store.unavailableDue(tx, shop, CLOSED_CONFIRM_SECONDS))
+                    await this.#markTerminal(tx, shop, error, "admin api");
+                return { ok: undefined };
+            }, { read: false });
+        }
+        catch (failure) {
+            this.#log.warn({ shop, err: { message: failure?.message } }, "auth: could not record that this store is unavailable; the next refusal tries again");
+        }
+    }
+    async #answered(shop) {
+        try {
+            if (await this.store.forgetUnavailable(this.#cfg.db, shop))
+                this.#log.info({ shop }, "auth: the Admin API answered; the store's earlier refusal no longer counts");
+        }
+        catch (error) {
+            this.#log.warn({ shop, err: { message: error?.message } }, "auth: could not clear a store's earlier refusal; the next answer tries again");
+        }
+    }
+    async retryClosedShop(shop) {
+        const s = this.#shop(shop);
+        await this.ensureSchema();
+        const row = await this.store.read(this.#cfg.db, s);
+        if (row?.status !== "shop_unavailable")
+            return "skipped";
+        if (!(await this.store.claimRetry(this.#cfg.db, s, CLOSED_RETRY_SECONDS)))
+            return "skipped";
+        if ((await this.probeToken(s)) === "dead")
+            return "closed";
+        const opened = await this.#lockedOk(s, async (tx, locked) => ({ ok: locked?.status === "shop_unavailable" && (await this.store.clearTerminal(tx, s)) }));
+        if (opened)
+            this.#log.info({ shop: s }, "auth: the store answers again; no longer recorded as unavailable");
+        return opened ? "open" : "skipped";
+    }
+    async #recordedToken(row) {
+        if (!row.tokens.refreshToken || this.#usable(row.tokens))
+            return row.tokens.accessToken;
+        await this.#single(`refresh-closed:${row.shop}`, () => this.#refresh(row.shop, { ifGeneration: row.generation }, true));
+        const fresh = await this.store.read(this.#cfg.db, row.shop);
+        if (!fresh)
+            throw new ShopifyAuthError("no_token", row.shop, "the token set was deleted while refreshing");
+        if (fresh.status === "reauth_required")
             throw this.#terminalError(fresh);
         return fresh.tokens.accessToken;
     }
@@ -131,12 +197,16 @@ export class ShopifyAuth {
         return this.store.info(this.#cfg.db, this.#shop(shop));
     }
     async refresh(shop, opts = {}) {
+        return this.#refresh(shop, opts, false);
+    }
+    async #refresh(shop, opts, closedToo) {
         const s = this.#shop(shop);
         await this.ensureSchema();
         return this.#locked(s, async (tx, row) => {
             if (!row)
                 return { error: new ShopifyAuthError("no_token", s, "no token set is stored for this shop") };
-            if (row.status !== "active")
+            const recorded = closedToo && row.status === "shop_unavailable";
+            if (row.status !== "active" && !recorded)
                 return { error: this.#terminalError(row) };
             const stale = opts.ifGeneration !== undefined ? row.generation === opts.ifGeneration : opts.force || !this.#usable(row.tokens);
             if (!stale) {
@@ -152,7 +222,7 @@ export class ShopifyAuth {
                 await this.store.markTerminal(tx, s, "reauth_required", null, error.message);
                 return { error };
             }
-            return this.#callAndStore(tx, s, "refresh", () => this.client.refresh(s, refreshToken));
+            return this.#callAndStore(tx, s, "refresh", () => this.client.refresh(s, refreshToken), recorded);
         });
     }
     async migrate(shop, ifGeneration) {
@@ -170,7 +240,7 @@ export class ShopifyAuth {
             return this.#callAndStore(tx, s, "migrate", () => this.client.migrate(s, token));
         });
     }
-    async #callAndStore(tx, shop, source, call) {
+    async #callAndStore(tx, shop, source, call, recorded = false) {
         let ticket;
         try {
             ticket = this.#tokenGuard.admit(shop);
@@ -188,6 +258,8 @@ export class ShopifyAuth {
                 throw error;
             }
             this.#reportToken(ticket, error);
+            if (recorded && error.code === "shop_unavailable")
+                return { error };
             if (error.terminal)
                 return { error: await this.#markTerminal(tx, shop, error, source) };
             this.#log.warn({ shop, code: error.code, shopifyStatus: error.shopifyStatus }, `auth: ${source} failed`);
@@ -332,7 +404,9 @@ export class ShopifyAuth {
         const s = this.#shop(shop);
         let token;
         try {
-            token = await this.getAccessToken(s);
+            await this.ensureSchema();
+            const row = await this.store.read(this.#cfg.db, s);
+            token = row?.status === "shop_unavailable" ? await this.#recordedToken(row) : await this.getAccessToken(s);
         }
         catch (error) {
             if (error instanceof ShopifyAuthError && (error.code === "no_token" || error.terminal))
@@ -507,12 +581,21 @@ export class ShopifyAuth {
             method: "POST",
             headers: { "content-type": "application/json", accept: "application/json", "x-shopify-access-token": token },
             body: JSON.stringify({ query, ...(variables ? { variables } : {}) }),
-        });
+        }, opts.beforeSend);
         for (let attempt = 0;; attempt++) {
             const ticket = await this.#guard.admit(s, opts.cost);
             try {
-                let token = await this.getAccessToken(s);
-                const out = await this.#adminCall(s, ticket, send, () => token, (t) => (token = t), opts.sessionToken);
+                const active = await this.#activeToken(s);
+                let token = active.token;
+                const out = await this.#adminCall(s, ticket, send, () => token, (t) => (token = t), opts.sessionToken).catch(async (error) => {
+                    if (error instanceof SendRefused)
+                        throw error.reason;
+                    if (error instanceof ShopifyAuthError && error.code === "shop_unavailable")
+                        await this.#noteClosed(s, error);
+                    throw error;
+                });
+                if (out.retryIn === undefined && (this.#recordClosed || active.noted))
+                    await this.#answered(s);
                 if (out.retryIn === undefined)
                     return out.body;
                 if (attempt > 0 || !this.#guard.mayWait(out.retryIn)) {
@@ -533,6 +616,8 @@ export class ShopifyAuth {
                 text = await res.text();
             }
             catch (error) {
+                if (error instanceof SendRefused)
+                    throw error;
                 this.#guard.failed(ticket);
                 throw new ShopifyAuthError("shopify_unreachable", s, `Admin API request failed: ${scrub(String(error?.message ?? error), [token()])}`);
             }
@@ -546,7 +631,7 @@ export class ShopifyAuth {
             }
         }
         catch (error) {
-            if (error instanceof ShopifyAuthError || error instanceof TokenKeyError)
+            if (error instanceof ShopifyAuthError || error instanceof TokenKeyError || error instanceof SendRefused)
                 throw error;
             throw new ShopifyAuthError("shopify_unreachable", s, `Admin API request failed: ${scrub(String(error?.message ?? error), [token()])}`);
         }
@@ -666,7 +751,7 @@ export class ShopifyAuth {
     }
     #terminalError(row) {
         const code = row.status === "shop_unavailable" ? "shop_unavailable" : "reauth_required";
-        return new ShopifyAuthError(code, row.shop, `shop is ${code} (stored ${row.failureCode ?? code}); it needs the merchant to reopen the App, a new import, or clearTerminal`);
+        return new ShopifyAuthError(code, row.shop, `shop is ${code} (stored ${row.failureCode ?? code}); it needs the merchant to reopen the App, a new import, or clearTerminal${code === "shop_unavailable" ? "; an App with the nightly sync asks Shopify again once a day" : ""}`);
     }
     #single(key, fn) {
         const existing = this.#inflight.get(key);

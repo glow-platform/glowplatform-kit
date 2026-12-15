@@ -44,7 +44,8 @@ export declare class ShopifyClient {
      */
     /** The connect timeout in effect: `connectTimeoutMs` (default 5 s), capped at half the per-attempt timeout. */
     get connectTimeoutMs(): number;
-    fetch(url: string, init: RequestInit): Promise<Response>;
+    /** `beforeSend` is asked before each attempt, and what it throws ends the call as a SendRefused (glow-kit#353). */
+    fetch(url: string, init: RequestInit, beforeSend?: () => void): Promise<Response>;
     refresh(shop: string, refreshToken: string): Promise<TokenSet>;
     migrate(shop: string, nonExpiringToken: string): Promise<TokenSet>;
     exchangeSessionToken(shop: string, sessionToken: string): Promise<TokenSet>;
@@ -64,6 +65,11 @@ export declare function statusDecides(grant: TokenGrant, status: number): boolea
 export declare function classify(shop: string, grant: TokenGrant, status: number, body: Record<string, unknown>, text: string, secrets: string[], unread?: string): ShopifyAuthError;
 /** Validate a token response and turn its lifetimes into absolute times (measured from when the request was sent). */
 export declare function parseTokenResponse(shop: string, grant: TokenGrant, body: Record<string, unknown>, sentAt: number): TokenSet;
+/** The caller's `beforeSend` refused: nothing was sent, so it is no failure of Shopify's. `reason` is what it threw. */
+export declare class SendRefused extends Error {
+    readonly reason: unknown;
+    constructor(reason: unknown);
+}
 /** A request that never connected, after `attempts` tries over `elapsedMs`. Its cause is the last failure. */
 export declare class ShopifyConnectError extends Error {
     readonly attempts: number;

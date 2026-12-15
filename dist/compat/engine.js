@@ -1,7 +1,7 @@
 import { INTERNAL, shopColumnOf, TenancyError } from "../tenancy/index.js";
 import { Grants, SHOP_SESSION_ROLE } from "./permissions.js";
 import { recordMeta } from "./client/records.js";
-import { actionFrames } from "./context.js";
+import { actionFrames, refuseAfterTimeout } from "./context.js";
 import { errors, KitApiError } from "./errors.js";
 import { readFileParam, withReadableUrl } from "./files.js";
 import { checkSelect, findFirst, findMany, findOne } from "./read.js";
@@ -199,9 +199,9 @@ export class Engine {
                     throw errors.recordNotFound(model.name, recordId);
                 record = found;
             }
-            const frame = { host: this, principal, model, actionType };
+            const frame = { host: this, principal, model, actionType, parent: actionFrames.getStore() };
             const context = this.#context(frame, params, record, { type: "api" }, `${model.name}.${action}`);
-            const returned = await actionFrames.run(frame, () => this.#withTimeout(mod, context, mod.options?.timeoutMS));
+            const returned = await actionFrames.run(frame, () => this.#withTimeout(mod, frame, context, mod.options?.timeoutMS));
             let result = null;
             if (actionType !== "delete" && recordMeta(record).persisted && record.id !== undefined && record.id !== null) {
                 const rid = String(record.id);
@@ -237,10 +237,11 @@ export class Engine {
         const mod = this.options.actions.global(action);
         if (!mod?.run)
             throw errors.unknownAction(null, action);
+        refuseAfterTimeout(`api.${action}()`);
         const body = async () => {
-            const frame = { host: this, principal, model: null, actionType: "global" };
+            const frame = { host: this, principal, model: null, actionType: "global", parent: actionFrames.getStore() };
             const context = this.#context(frame, params, undefined, { type: "api" }, action);
-            const returned = await actionFrames.run(frame, () => this.#withTimeout(mod, context, mod.options?.timeoutMS));
+            const returned = await actionFrames.run(frame, () => this.#withTimeout(mod, frame, context, mod.options?.timeoutMS));
             if (mod.onSuccess) {
                 const onSuccess = mod.onSuccess;
                 await this.options.runner.afterCommit(() => actionFrames.run(frame, async () => void (await onSuccess(context))));
@@ -268,13 +269,14 @@ export class Engine {
         ABORT.set(context, controller);
         return context;
     }
-    async #withTimeout(mod, context, timeoutMS) {
+    async #withTimeout(mod, frame, context, timeoutMS) {
         if (!mod.run)
             return undefined;
         const ms = timeoutMS ?? DEFAULT_ACTION_TIMEOUT_MS;
         let timer;
         const timeout = new Promise((_, reject) => {
             timer = setTimeout(() => {
+                frame.timedOutAfterMs = ms;
                 ABORT.get(context)?.abort(errors.actionTimeout(ms));
                 reject(errors.actionTimeout(ms));
             }, ms);
@@ -325,6 +327,8 @@ export class Engine {
         await deleteRecordRow(this.ctx(principal), this.#recordModel(record), record);
     }
     async sync(kind, params, record, principal) {
+        if (kind !== "abort")
+            refuseAfterTimeout("a Shopify sync");
         if (!this.options.sync) {
             throw new KitApiError(501, {
                 errors: [{ message: `GGT_NOT_IMPLEMENTED: Shopify sync (${kind}) is not available yet`, extensions: { statusCode: 501, code: "GGT_NOT_IMPLEMENTED", fromSandbox: false } }],

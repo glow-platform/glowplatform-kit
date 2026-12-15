@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { TenancyError } from "../tenancy/index.js";
+import { refuseAfterTimeout } from "./context.js";
 import { q } from "./sql.js";
 const lifecycleShop = new AsyncLocalStorage();
 export function withLifecycleShop(shopId, fn) {
@@ -47,9 +48,11 @@ export class ShopifyGraphqlError extends Error {
     }
 }
 export function shopifyConnections(options) {
+    const beforeSend = () => refuseAfterTimeout("connections.shopify.graphql()");
     const clientForDomain = (domain) => ({
         async graphql(query, variables) {
-            const res = await options.service().graphql(domain, query, variables);
+            beforeSend();
+            const res = await options.service().graphql(domain, query, variables, { beforeSend });
             if (res.errors)
                 throw new ShopifyGraphqlError(domain, res.errors);
             return res.data;
@@ -66,6 +69,7 @@ export function shopifyConnections(options) {
     };
     const lazyClient = (shopId) => ({
         async graphql(query, variables) {
+            beforeSend();
             return clientForDomain(await domainOrThrow(shopId)).graphql(query, variables);
         },
     });
@@ -109,7 +113,13 @@ export function shopifyConnections(options) {
                     return info ? info.status : "no_token";
                 },
                 async accessToken() {
-                    return currentShopId === undefined ? undefined : options.service().getAccessToken(await domainOrThrow(currentShopId));
+                    const check = () => refuseAfterTimeout("connections.shopify.accessToken()");
+                    check();
+                    if (currentShopId === undefined)
+                        return undefined;
+                    const token = await options.service().getAccessToken(await domainOrThrow(currentShopId));
+                    check();
+                    return token;
                 },
                 get currentClientId() {
                     return apiKey;

@@ -19,7 +19,19 @@ export interface ActionFrame {
     principal: Principal;
     model: ModelMeta | null;
     actionType: string;
+    /** The action that called this one through `api`, when one did. */
+    parent?: ActionFrame;
+    /** Set when the action ran past its `timeoutMS`, to that limit: its caller has been answered, though its code may still be running. */
+    timedOutAfterMs?: number;
 }
 export declare const actionFrames: AsyncLocalStorage<ActionFrame>;
+/**
+ * Refuse `call` when the action making it, or one that called that action, has timed out (glow-kit#353). JavaScript
+ * cannot stop the action's code, so without this it goes on changing the merchant's store after its caller was told it
+ * failed. Asked when the call is made, never when a client is: an action usually takes its Shopify client at the start.
+ * Only for work that leaves the App's own records (Shopify, jobs, global actions, syncs): the records stay writable, so
+ * a `catch` or `finally` can still store what happened. The error has a `code`, as App code reads it.
+ */
+export declare function refuseAfterTimeout(call: string): void;
 export declare function setDefaultHost(host: ShimHost | undefined): void;
 export declare function currentHost(): ShimHost;

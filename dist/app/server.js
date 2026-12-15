@@ -254,6 +254,8 @@ export async function buildServer(app, host, env, opts = {}) {
             throw new Error(`glow-kit: module "${mod.name}" failed to start: ${error.message}`, { cause: error });
         }
     }
+    if (sync?.nightly)
+        app.compat?.shopifyAuth?.service.recordClosedShops?.();
     if (reporting !== undefined) {
         try {
             health.register("sentry", () => (reportingStatus() === "on" ? { ok: true, status: "on" } : { ok: null, status: reportingStatus() ?? reporting }));

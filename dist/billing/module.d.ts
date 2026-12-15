@@ -5,7 +5,7 @@ declare const GUARDED: unique symbol;
 interface GuardableAuth {
     graphql: (shop: string, query: string, variables?: Record<string, unknown>, opts?: Record<string, unknown>) => Promise<unknown>;
     client?: {
-        fetch: (url: string, init: RequestInit) => Promise<Response>;
+        fetch: (url: string, init: RequestInit, beforeSend?: () => void) => Promise<Response>;
     };
     [GUARDED]?: GuardContext;
 }

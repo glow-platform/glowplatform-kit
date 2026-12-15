@@ -220,7 +220,7 @@ export const errors = {
         errors: [wire(`GGT_READ_TIMEOUT: The read was still running after ${ms}ms; reads must finish within ${duration(limitMs)}. Narrow the filter, or ask for smaller pages.`, 503, "GGT_READ_TIMEOUT")],
         kind: "operation",
     }),
-    actionTimeout: (ms) => new KitApiError(500, { errors: [wire(`GGT_ACTION_TIMEOUT: Action exceeded its timeout of ${ms}ms`, 500, "GGT_ACTION_TIMEOUT")], kind: "operation" }),
+    actionTimeout: (ms, refused) => new KitApiError(500, { errors: [wire(`GGT_ACTION_TIMEOUT: Action exceeded its timeout of ${ms}ms${refused ? `; ${refused} is refused after that` : ""}`, 500, "GGT_ACTION_TIMEOUT")], kind: "operation" }),
     databaseUnavailable: (reason) => new KitApiError(503, {
         errors: [wire(`GGT_SERVICE_UNAVAILABLE: The database connection was lost (${reason}); try again shortly.`, 503, "GGT_SERVICE_UNAVAILABLE")],
         kind: "operation",

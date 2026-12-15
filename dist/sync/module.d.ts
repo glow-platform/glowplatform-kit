@@ -30,6 +30,8 @@ export interface SyncModuleOptions {
 export interface SyncModule extends KitModule {
     /** Private reconcile handlers for the shared inbox processor; never ingress or subscriptions. */
     readonly handlers: ReadonlyMap<string, ResolvedHandler>;
+    /** Whether the nightly reconciliation runs, and with it the daily retry of closed stores (glow-kit#351). */
+    readonly nightly: boolean;
     /** The service, once the module has registered. */
     readonly service: SyncService;
 }

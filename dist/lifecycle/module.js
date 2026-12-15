@@ -25,7 +25,7 @@ async function forgetTokens(auth, ctx) {
         ctx.logger.info({ shop: domain, outcome: "already" }, "lifecycle: no token stored: nothing to forget");
         return;
     }
-    const verdict = info.status === "active" ? await probe(auth, domain) : "dead";
+    const verdict = info.status !== "reauth_required" ? await probe(auth, domain) : "dead";
     const triggered = ctx.triggeredAt && !Number.isNaN(ctx.triggeredAt.getTime()) ? ctx.triggeredAt.getTime() : null;
     if (isStale(verdict, info, triggered)) {
         ctx.logger.info({ shop: domain, outcome: "stale", probe: verdict }, "lifecycle: the Shop reinstalled after this app/uninstalled was triggered: nothing changed");

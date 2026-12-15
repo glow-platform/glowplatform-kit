@@ -47,13 +47,15 @@ export function defineApp(options) {
                 throw new Error("gdpr must be an object");
             if (options.gdpr !== undefined && options.webhooks === undefined)
                 throw new Error("gdpr needs webhooks: the compliance topics arrive as webhooks");
-            const unknown = Object.keys(options.gdpr ?? {}).filter((k) => !["redaction", "shopKeep", "onDataRequest", "purge"].includes(k));
+            const unknown = Object.keys(options.gdpr ?? {}).filter((k) => !["redaction", "shopKeep", "onDataRequest", "onCustomerRedact", "purge"].includes(k));
             if (unknown.length)
-                throw new Error(`gdpr: unknown option ${unknown.map((k) => JSON.stringify(k)).join(", ")} (known: redaction, shopKeep, onDataRequest, purge)`);
+                throw new Error(`gdpr: unknown option ${unknown.map((k) => JSON.stringify(k)).join(", ")} (known: redaction, shopKeep, onDataRequest, onCustomerRedact, purge)`);
             if (options.gdpr?.redaction && !manifest)
                 throw new Error("gdpr.redaction needs the App's compat manifest to check the map against");
             if (options.gdpr?.onDataRequest !== undefined && typeof options.gdpr.onDataRequest !== "function")
                 throw new Error("gdpr.onDataRequest must be a function");
+            if (options.gdpr?.onCustomerRedact !== undefined && typeof options.gdpr.onCustomerRedact !== "function")
+                throw new Error("gdpr.onCustomerRedact must be a function");
             if (manifest)
                 resolveRedaction(manifest, options.gdpr ?? {});
         }
@@ -69,7 +71,7 @@ export function defineApp(options) {
         const own = Object.keys(options.webhooks?.handlers ?? {}).filter((t) => COMPLIANCE_TOPICS.includes(t.toLowerCase()));
         if (own.length) {
             throw new Error(`defineApp: ${own.join(", ")} ${own.length > 1 ? "are compliance topics" : "is a compliance topic"} the Kit handles itself; ` +
-                "remove the handler and use defineApp({ gdpr: { redaction, onDataRequest } }) (see the README, \"Compliance webhooks\")");
+                "remove the handler and use defineApp({ gdpr: { redaction, onDataRequest, onCustomerRedact } }) (see the README, \"Compliance webhooks\")");
         }
         const runtimes = createGdprRuntimes();
         webhooks = { ...options.webhooks, handlers: { ...options.webhooks.handlers, ...complianceHandlers(runtimes, options.gdpr), ...lifecycleHandlers() } };

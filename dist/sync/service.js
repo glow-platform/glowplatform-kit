@@ -16,6 +16,7 @@ const MAX_ATTEMPTS = 12;
 const STEP_OVERRUN_MS = 240_000;
 export const MAX_HEALS = 3;
 export const KEEP_RUNS_PER_SHOP = 20;
+const CLOSED_RETRY_CONCURRENCY = 5;
 const BULK_IN_PROGRESS = /in progress|already|limit/i;
 const KIND_RANK = { reconcile: 0, backfill: 1, sweep: 2 };
 export class LeaseLost extends Error {
@@ -166,6 +167,32 @@ export class SyncService {
         }
         return out;
     }
+    async #retryClosed(unreachable, logger) {
+        const closed = [...unreachable].filter(([, why]) => why === "shop_unavailable").map(([shop]) => shop);
+        if (!closed.length)
+            return 0;
+        const auth = this.#deps.auth();
+        if (typeof auth.retryClosedShop !== "function")
+            return 0;
+        const count = { open: 0, closed: 0, skipped: 0, failed: 0 };
+        const worker = async () => {
+            for (let shop = closed.shift(); shop !== undefined; shop = closed.shift()) {
+                try {
+                    const answer = await auth.retryClosedShop(shop);
+                    count[answer]++;
+                    if (answer === "open")
+                        unreachable.delete(shop);
+                }
+                catch (error) {
+                    count.failed++;
+                    logger.warn({ shop, err: { message: error.message } }, "sync: could not ask a closed store whether it is open again; the next night does");
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: CLOSED_RETRY_CONCURRENCY }, worker));
+        logger.info(count, "sync: closed stores asked again");
+        return count.open;
+    }
     async installedShops() {
         const s = this.#shop;
         const { rows } = await this.#deps.db.query(`select ${q(s.domain)} as domain from ${q(s.table)} where ${q(s.state)} = 'created.installed' and ${q(s.domain)} is not null order by ${q(s.id)}`);
@@ -201,6 +228,7 @@ export class SyncService {
         let failed = 0;
         const installed = await this.installedShops();
         const unreachableBy = await this.#unreachable(installed);
+        const reopened = await this.#retryClosed(unreachableBy, logger);
         const reachable = installed.filter((shop) => !unreachableBy.has(shop));
         const byReason = {};
         for (const reason of unreachableBy.values())
@@ -231,6 +259,7 @@ export class SyncService {
             trimmed: trimmed.rowCount ?? 0,
             unreachable: unreachableBy.size,
             unreachableBy: byReason,
+            reopened,
         };
         logger.info({ kind, ...result }, "sync: nightly pass queued");
         return result;

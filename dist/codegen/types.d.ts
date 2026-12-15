@@ -19,7 +19,13 @@ export interface GadgetField {
     parent?: {
         model: string;
     };
+    /** hasMany. */
     children?: {
+        model: string;
+        belongsToField: string;
+    };
+    /** hasOne: the same shape as `children`, in the singular. */
+    child?: {
         model: string;
         belongsToField: string;
     };

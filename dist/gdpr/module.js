@@ -147,7 +147,8 @@ export function complianceHandlers(runtimes, options = {}) {
         const kept = { shop_id: ctx.payload?.shop_id ?? null, shop_domain: ctx.payload?.shop_domain ?? null, customer: { id: who.id, ...(hash ? { hash } : {}) }, orders_to_redact: who.orders };
         const { row } = await record(rt, ctx, { shopId, payload: kept, status: refusal ? "refused" : "running", reason: refusal });
         const logger = ctx.logger.child({ gdpr: { requestId: row.id, topic: ctx.topic, shop: ctx.shop.domain } });
-        if (await cutLateDelivery(rt, ctx, shopId))
+        const late = await cutLateDelivery(rt, ctx, shopId);
+        if (late)
             logger.info("gdpr: customers/redact arrived after the Shop's shop/redact; its stored delivery is cut to the Shop's ids");
         if (refusal) {
             logger.error({ reason: refusal }, "gdpr: customers/redact refused; nothing deleted");
@@ -155,13 +156,35 @@ export function complianceHandlers(runtimes, options = {}) {
         }
         if (row.status !== "running")
             return;
+        const appErasure = async () => {
+            if (!options.onCustomerRedact)
+                return;
+            if (late) {
+                logger.warn("gdpr: gdpr.onCustomerRedact not called: the Shop's shop/redact has already finished");
+                return;
+            }
+            await options.onCustomerRedact({
+                requestId: row.id,
+                shop: { domain: ctx.shop.domain, id: shopId, state: readInstallState(shop?.state) },
+                customer: who,
+                payload: ctx.payload,
+                signal: ctx.signal,
+                files: rt.files,
+                api: ctx.api,
+                connections: ctx.connections,
+                logger,
+            });
+            ctx.signal.throwIfAborted();
+        };
         if (!rt.plan) {
+            await appErasure();
             await rt.db.query(`update kit.gdpr_requests set status = 'done', reason = 'the App has no models', finished_at = now(), updated_at = now() where id = $1`, [row.id]);
             return;
         }
         if (!shopId)
             throw new Error("gdpr: customers/redact has no Shop id after its checks");
         const deliveries = await purgeCustomerDeliveries(rt.db, ctx.shop.domain, who, ctx.inboxId);
+        await appErasure();
         const result = await redactCustomer(runnerDeps(rt), shopId, ctx.shop.domain, who);
         const rows = Object.values(result.deleted).reduce((a, b) => a + b, 0);
         const anon = Object.values(result.anonymised).reduce((a, b) => a + b, 0);

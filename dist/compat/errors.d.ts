@@ -66,7 +66,8 @@ export declare const errors: {
     statementTooLong: (ms: number, limitMs: number) => KitApiError;
     /** A read (outside an action) that ran past its bound (8 s unless the Runner was given another). */
     readTooLong: (ms: number, limitMs: number) => KitApiError;
-    actionTimeout: (ms: number) => KitApiError;
+    /** `refused`: the call a timed-out action's code went on to make (context.ts refuseAfterTimeout). */
+    actionTimeout: (ms: number, refused?: string) => KitApiError;
     /**
      * The database connection was lost under a statement (glow-platform#120, item 7): Postgres terminated the backend
      * (57P01-57P03), a connection exception (class 08), or the socket closed. `reason` names which, and never quotes the

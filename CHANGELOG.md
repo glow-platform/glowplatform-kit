@@ -2,6 +2,32 @@
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
+## 0.15.0 (2026-12-15)
+
+A minor version, because one change is breaking: an action that has timed out gets an error from calls that used to go
+through. There is no schema change. Read the first entry before you move an App to it.
+
+- **Behaviour change: an action that has timed out can no longer change the store**. At `timeoutMS` the Kit tells the
+  caller the action failed, but the action's code ran on and could still write prices. These calls now throw an error
+  with `code: "GGT_ACTION_TIMEOUT"` when made after the timeout: `graphql()` on any `connections.shopify` client (reads
+  too, and clients taken earlier), `connections.shopify.accessToken()`, `api.enqueue()`, a global action, and starting a
+  Shopify sync. Actions it called through `api` follow it. The App's own records can still be read and written. A request
+  already sent is left to finish, but the Kit no longer retries it. **An email, or any `fetch` outside the Kit, is not
+  stopped: pass it `context.signal`.** An App needs a change only if it counted on such work after a timeout. See the
+  README, "After a timeout". New optional `beforeSend` on `auth.service.graphql()`. No schema change.
+- **A closed store is recorded, and comes back by itself**. A frozen or closed store answers the Admin API with
+  `402`, which the Kit did not store, so the nightly sync, the App's jobs and its mail check went on treating the Shop as
+  reachable every day. The second `402` or `423`, at least an hour after the first with no answer in between, now stores
+  the Shop as `shop_unavailable`. The nightly sync asks such a Shop once a day and puts it back as soon as it answers.
+  The Shop's token is kept, and a late `app/uninstalled` still asks Shopify before it uninstalls. Only in an App with the
+  nightly sync. No schema change. New `auth.service.retryClosedShop(shop)`, and `reopened` in the nightly pass's result.
+- **An App can run its own erasure on `customers/redact`: `gdpr.onCustomerRedact`.** The Kit answers that topic itself
+  and deletes or anonymises the rows in `gdpr.redaction`, so an App had no place to erase anything else: a metafield, a
+  customer id inside a list, totals built from the customer's orders, a copy in another service. The hook runs before the
+  Kit's deletes, so it can still read those rows. If it throws, or outlives the delivery's time limit, the Kit deletes
+  nothing on that attempt and the inbox retries, so it must be safe to repeat. An App without the hook behaves as before.
+  No schema change. See the README, "Compliance webhooks".
+
 ## 0.14.6 (2026-12-13)
 
 A patch version: nothing is breaking and there is no schema change. Both changes are about webhooks that wait.

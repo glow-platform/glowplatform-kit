@@ -1,3 +1,4 @@
+import { refuseAfterTimeout } from "./context.js";
 import { INTERNAL } from "../tenancy/index.js";
 import { createClient, ACTION_REF } from "./client/facade.js";
 import { overTheWire } from "./client/wire.js";
@@ -30,6 +31,7 @@ export function createBackendApi(engine, options = {}) {
             throw new Error("api.enqueue() takes an action from api, e.g. api.enqueue(api.purgeShopData, { requestId })");
         if (!options.enqueue)
             throw new Error("api.enqueue() arrives with background jobs");
+        refuseAfterTimeout("api.enqueue()");
         const p = { ...(params ?? {}) };
         const id = ref.kind === "model" && p.id !== undefined ? String(p.id) : undefined;
         if (id !== undefined)

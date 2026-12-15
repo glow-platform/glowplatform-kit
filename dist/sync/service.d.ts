@@ -106,6 +106,7 @@ export declare class SyncService {
         trimmed: number;
         unreachable: number;
         unreachableBy: Record<string, number>;
+        reopened: number;
     }>;
     /** One step of a run (the `kit:sync-step` job). */
     step(runId: string, logger: Logger): Promise<void>;

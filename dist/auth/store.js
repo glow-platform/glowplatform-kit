@@ -109,12 +109,16 @@ export class TokenStore {
            when excluded.source = 'import' then excluded.import_steps_pending
            when excluded.source in ('refresh', 'migrate') then greatest(t.import_steps_pending - 1, 0)
            else 0 end,
-         status = 'active', access_token = excluded.access_token, refresh_token = excluded.refresh_token,
+         status = case when excluded.source in ('refresh', 'migrate') then t.status else 'active' end,
+         access_token = excluded.access_token, refresh_token = excluded.refresh_token,
          scope = excluded.scope, access_token_expires_at = excluded.access_token_expires_at,
          refresh_token_expires_at = excluded.refresh_token_expires_at, source = excluded.source,
          last_refreshed_at = coalesce(excluded.last_refreshed_at, t.last_refreshed_at),
          generation = t.generation + 1,
-         failure_code = null, failure_status = null, failure_message = null, failed_at = null,
+         failure_code = case when excluded.source in ('refresh', 'migrate') then t.failure_code end,
+         failure_status = case when excluded.source in ('refresh', 'migrate') then t.failure_status end,
+         failure_message = case when excluded.source in ('refresh', 'migrate') then t.failure_message end,
+         failed_at = case when excluded.source in ('refresh', 'migrate') then t.failed_at end,
          updated_at = now()
        returning generation`, [
             shop,
@@ -131,6 +135,26 @@ export class TokenStore {
     }
     async markTerminal(q, shop, code, status, message) {
         await q.query(`update ${TOKENS_TABLE} set status = $2, failure_code = $2, failure_status = $3, failure_message = $4, failed_at = now(), updated_at = now() where shop = $1`, [shop, code, status, message.slice(0, 500)]);
+    }
+    async noteUnavailable(q, shop, status, message) {
+        const { rowCount } = await q.query(`update ${TOKENS_TABLE} set failure_code = 'shop_unavailable', failure_status = $2, failure_message = $3, failed_at = now()
+        where shop = $1 and status = 'active' and failure_code is null`, [shop, status, message.slice(0, 500)]);
+        return (rowCount ?? 0) > 0;
+    }
+    async unavailableDue(q, shop, seconds) {
+        const { rows } = await q.query(`select 1 from ${TOKENS_TABLE}
+        where shop = $1 and status = 'active' and failure_code = 'shop_unavailable' and failed_at <= now() - make_interval(secs => $2) for update`, [shop, seconds]);
+        return rows.length > 0;
+    }
+    async forgetUnavailable(q, shop) {
+        const { rowCount } = await q.query(`update ${TOKENS_TABLE} set status = 'active', failure_code = null, failure_status = null, failure_message = null, failed_at = null
+        where shop = $1 and status in ('active', 'shop_unavailable') and failure_code = 'shop_unavailable'`, [shop]);
+        return (rowCount ?? 0) > 0;
+    }
+    async claimRetry(q, shop, seconds) {
+        const { rowCount } = await q.query(`update ${TOKENS_TABLE} set updated_at = now()
+        where shop = $1 and status = 'shop_unavailable' and updated_at <= now() - make_interval(secs => $2)`, [shop, seconds]);
+        return (rowCount ?? 0) > 0;
     }
     async clearTerminal(q, shop) {
         const { rowCount } = await q.query(`update ${TOKENS_TABLE} set status = 'active', failure_code = null, failure_status = null, failure_message = null, failed_at = null, updated_at = now() where shop = $1 and status <> 'active'`, [shop]);

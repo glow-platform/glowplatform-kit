@@ -35,6 +35,7 @@ export function syncModule(opts) {
     return {
         name: "sync",
         handlers,
+        nightly: resolved.reconcileCron !== null,
         get service() {
             if (!service)
                 throw new Error("sync: the App has not started");

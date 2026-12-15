@@ -269,7 +269,7 @@ export class ShopLifecycle {
         const auth = this.#d.auth();
         for (let round = 1; round <= UNINSTALL_ROUNDS; round++) {
             const info0 = await auth.info(domain);
-            const verdict = info0 && info0.status === "active" ? await probe(auth, domain) : "dead";
+            const verdict = info0 && info0.status !== "reauth_required" ? await probe(auth, domain) : "dead";
             const outcome = await this.#uninstallOnce(ctx, domain, info0, verdict);
             if (outcome !== "changed") {
                 const line = {

@@ -33,7 +33,7 @@ export class ShopifyClient {
         const timeout = this.cfg.timeoutMs ?? DEFAULT_SHOPIFY_TIMEOUT_MS;
         return Math.max(1, Math.min(this.cfg.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS, Math.floor(timeout / 2)));
     }
-    async fetch(url, init) {
+    async fetch(url, init, beforeSend) {
         const f = this.cfg.fetch ?? globalThis.fetch;
         const target = this.route(url);
         const dispatcher = agentFor(this.connectTimeoutMs);
@@ -42,6 +42,12 @@ export class ShopifyClient {
         const started = Date.now();
         let backoff = CONNECT_BACKOFF_MS.first;
         for (let attempt = 1;; attempt++) {
+            try {
+                beforeSend?.();
+            }
+            catch (error) {
+                throw new SendRefused(error);
+            }
             try {
                 return await f(target, { ...init, dispatcher, signal: init.signal ?? AbortSignal.timeout(this.cfg.timeoutMs ?? DEFAULT_SHOPIFY_TIMEOUT_MS) });
             }
@@ -165,6 +171,14 @@ export function parseTokenResponse(shop, grant, body, sentAt) {
         accessTokenExpiresAt: new Date(sentAt + expiresIn * 1000),
         refreshTokenExpiresAt: Number.isFinite(refreshIn) && refreshIn > 0 ? new Date(sentAt + refreshIn * 1000) : null,
     };
+}
+export class SendRefused extends Error {
+    reason;
+    constructor(reason) {
+        super("the caller refused the send");
+        this.reason = reason;
+        this.name = "SendRefused";
+    }
 }
 export class ShopifyConnectError extends Error {
     attempts;

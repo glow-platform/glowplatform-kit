@@ -1,5 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { clientErrorOf } from "./client/errors.js";
+import { errors } from "./errors.js";
 export const actionFrames = new AsyncLocalStorage();
+export function refuseAfterTimeout(call) {
+    for (let f = actionFrames.getStore(); f; f = f.parent) {
+        if (f.timedOutAfterMs !== undefined)
+            throw clientErrorOf(errors.actionTimeout(f.timedOutAfterMs, call).body);
+    }
+}
 let defaultHost;
 export function setDefaultHost(host) {
     defaultHost = host;

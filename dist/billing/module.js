@@ -16,7 +16,7 @@ export function guardShopifyAuth(auth, ctx) {
     const client = auth.client;
     if (client && typeof client.fetch === "function") {
         const send = client.fetch.bind(client);
-        client.fetch = async (url, init) => {
+        client.fetch = async (url, init, beforeSend) => {
             if (isGraphqlJson(url) && init?.body !== undefined && init.body !== null) {
                 const text = bodyText(init.body);
                 let body;
@@ -30,7 +30,7 @@ export function guardShopifyAuth(auth, ctx) {
                     body = { query: text };
                 checkAdminRequest(body.query, body.variables, state);
             }
-            return send(url, init);
+            return send(url, init, beforeSend);
         };
     }
 }

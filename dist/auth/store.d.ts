@@ -86,12 +86,38 @@ export declare class TokenStore {
      * is how many refreshes or migrations the import still owes; each Kit refresh
      * or migration counts one down, and a new acquisition (token exchange, OAuth)
      * clears it, since that retires every older token anyway.
+     *
+     * A refresh or migration keeps the status and the failure: it says the token
+     * works, not that the store is open (glow-kit#351). A closed store's token
+     * still refreshes, and its Admin API calls still answer 402.
      */
     write(q: Queryable, shop: string, tokens: TokenSet, source: TokenSource, opts?: {
         importSteps?: number;
     }): Promise<number>;
     /** Record a terminal failure: the Shop stays in this state until a new token set is written. */
     markTerminal(q: Queryable, shop: string, code: Extract<ShopifyAuthErrorCode, "reauth_required" | "shop_unavailable">, status: number | null, message: string): Promise<void>;
+    /**
+     * Note the Admin API's first 402 or 423 for an active Shop (glow-kit#351): the
+     * failure columns are filled and the status stays active, so nothing is
+     * skipped yet. False when one is noted already, or the Shop is not active.
+     * `updated_at` is left alone: the uninstall handler reads it as the token's age.
+     */
+    noteUnavailable(q: Queryable, shop: string, status: number | null, message: string): Promise<boolean>;
+    /** Whether an active Shop's noted refusal is at least `seconds` old. Locks the row, so a success cannot clear the note in between. */
+    unavailableDue(q: Queryable, shop: string, seconds: number): Promise<boolean>;
+    /**
+     * The Shop's Admin API answered: drop a noted refusal, and a record made while
+     * that call was under way. Never a `reauth_required`. Writes nothing when
+     * there is neither, which is nearly always.
+     */
+    forgetUnavailable(q: Queryable, shop: string): Promise<boolean>;
+    /**
+     * Take a recorded closed Shop's retry. False when the row was written within
+     * `seconds` (marked, or asked already), so two passes ask once between them.
+     * `failed_at` stays: the circuit breaker counts it, and a nightly retry of
+     * several closed stores must not look like several new refusals.
+     */
+    claimRetry(q: Queryable, shop: string, seconds: number): Promise<boolean>;
     /** Operator undo of a terminal marking: the Shop goes back to active with the tokens it holds. */
     clearTerminal(q: Queryable, shop: string): Promise<boolean>;
     /**

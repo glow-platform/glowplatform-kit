@@ -9,6 +9,10 @@ import { TokenStore, type BreakerState, type ShopTokenInfo, type TokenSet, type 
 /** Advisory-lock class id for auth's per-Shop lock ("KAUT"); pg-boss and others use the one-key form, which never overlaps. */
 export declare const AUTH_LOCK_CLASS = 1262572884;
 export declare const DEFAULT_REFRESH_MARGIN_SECONDS = 300;
+/** A second 402 or 423 from the Admin API this long after the first, with no answer in between, records the Shop as closed (glow-kit#351). */
+export declare const CLOSED_CONFIRM_SECONDS = 3600;
+/** A recorded closed Shop is asked again at most this often: under a day, so a nightly pass that starts a little early still asks, and Sunday's sweep 30 minutes after it does not. */
+export declare const CLOSED_RETRY_SECONDS: number;
 export declare const DEFAULT_LOCK_TIMEOUT_MS = 15000;
 /**
  * Below this much life left, a token inside the refresh margin is exchanged
@@ -159,6 +163,22 @@ export declare class ShopifyAuth {
      * stored and thrown as before.
      */
     getAccessToken(shop: string): Promise<string>;
+    /**
+     * Record a Shop whose Admin API answers 402 or 423 as `shop_unavailable`.
+     * Off until the server turns it on, which it does when the App has the
+     * nightly sync: that is what asks a recorded Shop again. Without it, a store
+     * that reopens would stay shut out until its merchant opened the App.
+     */
+    recordClosedShops(): void;
+    /**
+     * Ask a Shop recorded as `shop_unavailable` whether it is open again: one
+     * `{ shop { id } }` call (and a token refresh when the stored one has run
+     * out), at most once per CLOSED_RETRY_SECONDS. "open" puts it back to active.
+     * "closed": Shopify still refuses it. "skipped": not recorded as closed, or
+     * asked too recently. Throws when Shopify did not say (unreachable, 429,
+     * 5xx); the record then stands.
+     */
+    retryClosedShop(shop: string): Promise<"open" | "closed" | "skipped">;
     /** What is stored for a Shop, with no token in it. */
     info(shop: string): Promise<ShopTokenInfo | null>;
     /**
@@ -218,6 +238,8 @@ export declare class ShopifyAuth {
      * an expiring token is refreshed (or migrated) first, and a refresh Shopify
      * refuses marks the Shop terminal, which the probe reports as "dead". The
      * probe call itself changes nothing: a 401 is answered "dead", not healed.
+     * A Shop recorded as `shop_unavailable` is asked too, not answered from the
+     * record: it may have reopened, and its token may still work (glow-kit#351).
      * "live": HTTP 200. "dead": no token, a terminal Shop, or Shopify refusing
      * the token or the Shop (401, 402, 403, 404, 423). Anything else (Shopify
      * unreachable, 429, 5xx, the breaker holding a refusal) throws, retryable.
@@ -264,11 +286,16 @@ export declare class ShopifyAuth {
      * and after 5 consecutive failures (network, 5xx, a 2xx that is not JSON) the
      * Shop's breaker fails its calls at once for 30 s. All of those are
      * `shopify_unreachable`, so callers retry later.
+     *
+     * `beforeSend` is asked before every send, the Kit's own retries included;
+     * what it throws ends the call as it is, with nothing more sent (compat's
+     * timed-out actions, #353). A request already sent is left to finish.
      */
     graphql<T = unknown>(shop: string, query: string, variables?: Record<string, unknown>, opts?: {
         apiVersion?: string;
         sessionToken?: string;
         cost?: number;
+        beforeSend?: () => void;
     }): Promise<{
         data?: T;
         errors?: unknown;

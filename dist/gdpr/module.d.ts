@@ -7,6 +7,7 @@ import type { WebhookHandlerSpec } from "../webhooks/types.js";
 import { type CustomerHashKey } from "./customer-hash.js";
 import { type GdprMapOptions, type RedactionPlan } from "./map.js";
 import { type CustomerRef, type PurgeSettings } from "./redact.js";
+import { type InstallState } from "./state.js";
 /** The Kit job that runs one purge pass. */
 export declare const GDPR_PURGE_ACTION = "kit:gdpr-purge";
 /** Its queue (`kit.gdpr`). No concurrency limit: each request's lease keeps its passes one at a time. */
@@ -38,6 +39,27 @@ export interface DataRequestContext {
     connections: KitConnections;
     logger: Logger;
 }
+/** What `gdpr.onCustomerRedact` receives. */
+export interface CustomerRedactContext {
+    /** kit.gdpr_requests id: the same on every retry. */
+    requestId: string;
+    /** `state` is the Shop row's install state. An uninstalled Shop has no usable Admin token. */
+    shop: {
+        domain: string;
+        id: string | null;
+        state: InstallState;
+    };
+    /** Who to erase. `orders` is Shopify's `orders_to_redact`. */
+    customer: CustomerRef;
+    /** Shopify's payload, as delivered. */
+    payload: any;
+    /** Aborted when the delivery passes its time limit. Pass it to `fetch`; the Kit then deletes nothing and retries. */
+    signal: AbortSignal;
+    files(): FileStore;
+    api: KitApi;
+    connections: KitConnections;
+    logger: Logger;
+}
 export interface GdprOptions extends GdprMapOptions {
     /**
      * The App's export for customers/data_request. Shopify expects the merchant
@@ -46,6 +68,15 @@ export interface GdprOptions extends GdprMapOptions {
      * A throw fails the delivery, which the inbox retries.
      */
     onDataRequest?: (ctx: DataRequestContext) => unknown;
+    /**
+     * The App's own erasure for customers/redact: what `redaction` cannot reach,
+     * such as a metafield, another service, or totals built from the customer's
+     * orders. It runs before the Kit deletes the mapped rows, so it can still
+     * read them. A throw fails the delivery, the Kit deletes nothing on that
+     * attempt, and the inbox retries. It can run more than once for a request,
+     * so it must be safe to repeat.
+     */
+    onCustomerRedact?: (ctx: CustomerRedactContext) => unknown;
     /** Purge tuning; GDPR_PURGE_* env wins. */
     purge?: Partial<PurgeSettings>;
 }
