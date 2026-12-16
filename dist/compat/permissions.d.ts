@@ -1,3 +1,4 @@
+import type { AppProxyIdentity } from "../auth/app-proxy.js";
 import type { ModelMeta } from "./schema.js";
 type Grant = boolean | {
     filter?: string;
@@ -19,6 +20,12 @@ export interface GadgetPermissions {
 }
 /** Gadget's role for an authenticated Shop's embedded session. */
 export declare const SHOP_SESSION_ROLE = "shopify-app-users";
+/** Gadget's role for a customer signed in to the storefront. */
+export declare const CUSTOMER_ROLE = "shopify-storefront-customers";
+/** Gadget's role for everyone else, a signed-out storefront visitor included. */
+export declare const VISITOR_ROLE = "unauthenticated";
+/** The one role an app proxy request runs under. A signed-in customer does not also get the visitor's grants, as on Gadget. */
+export declare function storefrontRole(appProxy: AppProxyIdentity): string;
 export declare class Grants {
     #private;
     constructor(permissions: GadgetPermissions | undefined, role?: string);

@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { STATUS_CODES } from "node:http";
 import { LogController } from "fastify";
 import { pino, stdSerializers } from "pino";
-export const REDACTED_QUERY_KEYS = new Set(["id_token", "session", "code", "hmac", "host", "state", "shop", "timestamp", "signature"]);
+export const REDACTED_QUERY_KEYS = new Set(["id_token", "session", "code", "hmac", "host", "state", "shop", "timestamp", "signature", "logged_in_customer_id"]);
 const KEPT_VALUE_MAX = 64;
 export function redactUrl(url) {
     if (!url)
@@ -521,6 +521,14 @@ export function genericServerErrorHandler(error, request, reply) {
 function genericBody(status, request) {
     const phrase = STATUS_CODES[status] ?? "Server Error";
     return { statusCode: status, error: phrase, message: phrase, requestId: request.id };
+}
+export function notFoundHandler(request, reply) {
+    request.log.info(`Route ${request.raw.method}:${redactUrl(request.raw.url)} not found`);
+    return reply.code(404).send({ message: `Route ${request.method}:${request.url.split("?")[0]} not found`, error: "Not Found", statusCode: 404 });
+}
+export function frameworkErrorHandler(error, _request, reply) {
+    const status = error.statusCode ?? 500;
+    void reply.code(status).send({ error: STATUS_CODES[status] ?? "Error", code: error.code, message: "the request URL could not be read", statusCode: status });
 }
 export class RedactingLogController extends LogController {
     routeNotFound(request, _reply, _metadata) {

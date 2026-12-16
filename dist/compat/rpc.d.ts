@@ -45,6 +45,8 @@ export declare function mountRpc(fastify: FastifyInstance, engine: Engine, resol
 }): void;
 /** Nesting allowed anywhere in a request body: above the select and filter limits (read.ts), so those answer first, and far below what would exhaust the stack in any walker. */
 export declare const MAX_BODY_DEPTH = 128;
+/** Depth of a parsed JSON value, walked without recursion. */
+export declare function tooDeep(value: unknown, max: number): boolean;
 /** The enqueue op's request: a global action, object params, and no option but `retries`. */
 export declare function parseEnqueue(b: Record<string, unknown>): Extract<RpcRequest, {
     op: "enqueue";

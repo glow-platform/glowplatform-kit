@@ -11,13 +11,14 @@ import { webhooksModule } from "../webhooks/module.js";
 import { upkeepSchedule } from "../webhooks/upkeep.js";
 import { resolveSync } from "../sync/declare.js";
 import { compatSyncHook, syncModule, syncSchedules } from "../sync/module.js";
+import { webhookSecrets } from "../webhooks/headers.js";
 import { resolveWebhooks, selectDoors } from "../webhooks/declare.js";
 import { adminModule } from "./admin.js";
 import { frameAncestorsModule } from "./frame-ancestors.js";
 import { placeholderApi } from "./api-placeholder.js";
-import { genericServerErrorHandler, isServerFault, RedactingLogController, redactLogger, serializeError, serializeRequest } from "./request-log.js";
+import { frameworkErrorHandler, genericServerErrorHandler, isServerFault, notFoundHandler, RedactingLogController, redactLogger, serializeError, serializeRequest } from "./request-log.js";
 import { capture, flushReports, initReporting, reportingOn, reportingStatus, reportsPending, withReportContext } from "../report/reporter.js";
-import { createCompat, DEFAULT_ACTION_TIMEOUT_MS, inProcessTransport, mountRpc } from "../compat/index.js";
+import { createCompat, DEFAULT_ACTION_TIMEOUT_MS, inProcessTransport, mountAppProxy, mountRpc } from "../compat/index.js";
 import { shopDomainIndexCheck } from "../compat/shop-domain-index.js";
 import { clientErrorOf, isDatabaseText } from "../compat/client/errors.js";
 import { errors as kitErrors } from "../compat/errors.js";
@@ -66,6 +67,7 @@ export async function buildServer(app, host, env, opts = {}) {
         trustProxy: true,
         return503OnClosing: true,
         requestTimeout: REQUEST_TIMEOUT_MS,
+        frameworkErrors: frameworkErrorHandler,
     });
     installBodyBudget(fastify, opts.bodyBudgetBytes);
     fastify.setErrorHandler(reportingOn()
@@ -196,6 +198,12 @@ export async function buildServer(app, host, env, opts = {}) {
     const rpc = compat
         ? [{ name: "compat-rpc", register: (k) => mountRpc(k.fastify, compat.engine, compat.resolveShop, { preHandler: compat.rpcPreHandler, jobs: rpcJobs(jobs) }) }]
         : [];
+    const proxyShops = app.compat?.appProxy ? compat?.shops : undefined;
+    if (compat && proxyShops) {
+        const gate = shopJobGate(compat.schema);
+        const installed = gate && (async (shopId) => (await gate(compat.runner, shopId)) === "installed");
+        rpc.push({ name: "compat-app-proxy", register: (k) => mountAppProxy(k.fastify, compat.engine, { shops: proxyShops, apiSecret: webhookSecrets(env), ...(installed ? { installed } : {}) }) });
+    }
     const shopAuth = app.compat?.shopifyAuth;
     const lifecycle = compat && shopAuth && ShopLifecycle.supports(compat.schema)
         ? new ShopLifecycle({
@@ -253,6 +261,13 @@ export async function buildServer(app, host, env, opts = {}) {
             await db.end().catch(() => { });
             throw new Error(`glow-kit: module "${mod.name}" failed to start: ${error.message}`, { cause: error });
         }
+    }
+    try {
+        fastify.setNotFoundHandler(notFoundHandler);
+    }
+    catch (error) {
+        if (!/^Not found handler already set/.test(error.message))
+            throw error;
     }
     if (sync?.nightly)
         app.compat?.shopifyAuth?.service.recordClosedShops?.();

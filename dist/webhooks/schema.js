@@ -31,7 +31,7 @@ create table if not exists kit.webhook_inbox (
 create index if not exists webhook_inbox_queued on kit.webhook_inbox (queued_at) where status = 'received';
 create index if not exists webhook_inbox_done on kit.webhook_inbox (processed_at) where status in ('processed', 'ignored');
 create index if not exists webhook_inbox_dead on kit.webhook_inbox (dead_at) where status = 'dead';
-comment on table kit.webhook_inbox is 'glow-kit webhook inbox: one row per unique X-Shopify-Webhook-Id. processed/ignored rows are trimmed after 7 days; received rows are kept; dead rows 90 days, compliance topics until replayed.';
+comment on table kit.webhook_inbox is 'glow-kit webhook inbox: one row per unique X-Shopify-Webhook-Id. processed/ignored rows are trimmed after 7 days; received rows are kept; dead rows 30 days, compliance topics until replayed.';
 create table if not exists kit.usage_daily (
   day date not null,
   shop_domain text not null,

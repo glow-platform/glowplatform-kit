@@ -212,12 +212,12 @@ function convertField(model, field, def, names, fields, options, warnings, origi
             if (type === "email")
                 column.flags.email = true;
             if (unique)
-                column.unique = unique === true ? {} : { scopeByKey: scopeKey(unique.scopeByField, fields, model, field) };
+                column.unique = uniqueOf(unique, fields, model, field);
             return { column };
         }
         case "number": {
             const integer = def.decimals === 0;
-            return { column: { ...base, pg: integer ? "bigint" : "doublePrecision", default: def.default, ...(unique ? { unique: unique === true ? {} : { scopeByKey: scopeKey(unique.scopeByField, fields, model, field) } } : {}) } };
+            return { column: { ...base, pg: integer ? "bigint" : "doublePrecision", default: def.default, ...(unique ? { unique: uniqueOf(unique, fields, model, field) } : {}) } };
         }
         case "boolean":
             return { column: { ...base, pg: "boolean", default: def.default } };
@@ -256,7 +256,7 @@ function convertField(model, field, def, names, fields, options, warnings, origi
                 column: {
                     ...base, key, column: `${snake(field)}_id`, pg: "gadgetId",
                     references: { model: target, table: snake(target), foreignKey: exists && target !== model },
-                    ...(unique ? { unique: unique === true ? {} : { scopeByKey: scopeKey(unique.scopeByField, fields, model, field) } } : {}),
+                    ...(unique ? { unique: uniqueOf(unique, fields, model, field) } : {}),
                 },
                 relation: { kind: "belongsTo", field, column: key, model: target, required: required || undefined },
             };
@@ -282,6 +282,11 @@ function convertField(model, field, def, names, fields, options, warnings, origi
         default:
             throw new PortSchemaError(`${model}.${field}: no converter for ${type}`);
     }
+}
+function uniqueOf(unique, fields, model, field) {
+    if (unique === true || unique.scopeByField === undefined)
+        return {};
+    return { scopeByKey: scopeKey(unique.scopeByField, fields, model, field) };
 }
 function scopeKey(scopeByField, fields, model, field) {
     if (!scopeByField)

@@ -21,6 +21,8 @@ export async function createCompat(options, deps) {
     const shops = schema.model("shopifyShop")?.columns.has("myshopifyDomain") ? shopLookup(schema, runner) : undefined;
     if (auth && !shops)
         throw new Error("compat: shopifyAuth needs the shopifyShop model with its myshopifyDomain field in the manifest");
+    if (options.appProxy && !auth)
+        throw new Error("compat: appProxy needs shopifyAuth (Shopify signs each request with the app's client secret)");
     const connections = options.connections ?? (auth && shops ? shopifyConnections({ service: () => auth.service, lookup: shops, env: deps.env, ...(options.syncModels ? { syncModels: options.syncModels } : {}) }) : undefined);
     const resolveShop = options.resolveShop ?? (auth && shops ? shopFromVerifiedSession((domain) => shops.idOf(domain)) : refuseAll);
     const rpcPreHandler = options.rpcPreHandler ?? auth?.requireSessionToken;
@@ -47,6 +49,7 @@ export async function createCompat(options, deps) {
     return { api, engine, runner, schema, actions, resolveShop, rpcPreHandler, shops, connectionsFor };
 }
 export { mountRpc } from "./rpc.js";
+export { APP_PROXY_PATH, mountAppProxy } from "./app-proxy.js";
 export { shopifyConnections, shopLookup, ShopifyGraphqlError } from "./shopify.js";
 export { JOB_POLL_MS, parseEnqueue, SHOP_QUEUED_JOBS_MAX } from "./rpc.js";
 export { Engine, connectionsStub, normaliseParams, SHOP_ROLE, DEFAULT_ACTION_TIMEOUT_MS } from "./engine.js";
@@ -56,6 +59,6 @@ export { ShopSlots, defaultShopSlots, SHOP_QUEUE_DEFAULT } from "./shop-slots.js
 export { Schema } from "./schema.js";
 export { loadActions, actionSet } from "./actions.js";
 export { KitApiError, errors } from "./errors.js";
-export { Grants, SHOP_SESSION_ROLE } from "./permissions.js";
+export { CUSTOMER_ROLE, Grants, SHOP_SESSION_ROLE, VISITOR_ROLE } from "./permissions.js";
 export { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "./read.js";
 export { DEFAULT_DIRECT_UPLOAD_MAX_BYTES } from "./files.js";

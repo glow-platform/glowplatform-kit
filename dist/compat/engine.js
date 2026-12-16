@@ -1,5 +1,5 @@
 import { INTERNAL, shopColumnOf, TenancyError } from "../tenancy/index.js";
-import { Grants, SHOP_SESSION_ROLE } from "./permissions.js";
+import { Grants, SHOP_SESSION_ROLE, storefrontRole } from "./permissions.js";
 import { recordMeta } from "./client/records.js";
 import { actionFrames, refuseAfterTimeout } from "./context.js";
 import { errors, KitApiError } from "./errors.js";
@@ -58,7 +58,7 @@ export class Engine {
     }
     checkGlobalAction(action, caller) {
         if (caller.kind === "shop")
-            this.#checkGrant({ op: "globalAction", action });
+            this.#checkGrant({ op: "globalAction", action }, caller.appProxy);
         if (!this.options.actions.global(action)?.run)
             throw errors.unknownAction(null, action);
     }
@@ -68,7 +68,7 @@ export class Engine {
         }
         const principal = caller.kind === "shop" ? { ...caller, readableGlobals: this.#readableGlobals } : caller;
         if (principal.kind === "shop")
-            this.#checkGrant(request);
+            this.#checkGrant(request, principal.appProxy);
         switch (request.op) {
             case "findMany":
             case "findOne":
@@ -135,7 +135,15 @@ export class Engine {
         }
         return model;
     }
-    #checkGrant(request) {
+    #checkGrant(request, appProxy) {
+        if (appProxy) {
+            const role = storefrontRole(appProxy);
+            if (request.op !== "globalAction")
+                throw errors.permissionDenied(role, "reach", "model" in request ? String(request.model) : request.op);
+            if (!new Grants(this.options.permissions, role).canRunGlobalAction(request.action))
+                throw errors.permissionDeniedGlobalAction(role, request.action);
+            return;
+        }
         const g = this.grants;
         switch (request.op) {
             case "findMany":
@@ -264,7 +272,7 @@ export class Engine {
             scope: {},
             signal: controller.signal,
             ...(frame.model ? { model: { apiIdentifier: frame.model.name } } : {}),
-            session: frame.principal.kind === "shop" ? { shopId: frame.principal.shopId } : undefined,
+            session: frame.principal.kind === "shop" && !frame.principal.appProxy ? { shopId: frame.principal.shopId } : undefined,
         };
         ABORT.set(context, controller);
         return context;

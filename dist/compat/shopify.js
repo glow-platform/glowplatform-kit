@@ -86,6 +86,9 @@ export function shopifyConnections(options) {
                 get currentShopId() {
                     return currentShopId;
                 },
+                get currentAppProxy() {
+                    return principal.kind === "shop" ? principal.appProxy : undefined;
+                },
                 setCurrentShop(shopId) {
                     const id = String(shopId);
                     if (principal.kind === "shop" && id !== principal.shopId) {

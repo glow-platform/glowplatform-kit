@@ -1,4 +1,5 @@
 import type { FastifyRequest } from "fastify";
+import type { AppProxyIdentity } from "../auth/app-proxy.js";
 import type { ScopeRule } from "../codegen/types.js";
 export type Principal = {
     kind: "internal";
@@ -7,6 +8,8 @@ export type Principal = {
     shopId: string;
     /** Global models this Shop's role may read (compat sets it from the App's permissions). */
     readableGlobals?: ReadonlySet<string>;
+    /** Set when the caller is a storefront visitor of the Shop (a signed app proxy request), not the merchant. */
+    appProxy?: AppProxyIdentity;
 };
 export declare const INTERNAL: Principal;
 /**

@@ -21,7 +21,7 @@ const TRIMMABLE = `status in ('processed', 'ignored') and processed_at < $1`;
 export const TRIM_SQL = `delete from kit.webhook_inbox
  where id = any(array(select id from kit.webhook_inbox where ${TRIMMABLE} order by processed_at limit ${TRIM_BATCH}))
    and ${TRIMMABLE}`;
-export const RETAIN_DEAD_MS = 90 * 24 * 60 * 60 * 1000;
+export const RETAIN_DEAD_MS = 30 * 24 * 60 * 60 * 1000;
 const DEAD_TRIMMABLE = `status = 'dead' and dead_at < $1 and topic <> all($2::text[])`;
 export const DEAD_TRIM_SQL = `delete from kit.webhook_inbox
  where id = any(array(select id from kit.webhook_inbox where ${DEAD_TRIMMABLE} order by dead_at limit ${TRIM_BATCH}))

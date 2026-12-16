@@ -1,4 +1,9 @@
 export const SHOP_SESSION_ROLE = "shopify-app-users";
+export const CUSTOMER_ROLE = "shopify-storefront-customers";
+export const VISITOR_ROLE = "unauthenticated";
+export function storefrontRole(appProxy) {
+    return appProxy.loggedInCustomerId ? CUSTOMER_ROLE : VISITOR_ROLE;
+}
 function own(obj, key) {
     return obj && typeof obj === "object" && Object.hasOwn(obj, key) ? obj[key] : undefined;
 }

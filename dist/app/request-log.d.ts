@@ -97,6 +97,14 @@ export declare function isServerFault(error: unknown): boolean;
  * Fastify's own fallback would answer with the new error's message instead.
  */
 export declare function genericServerErrorHandler(error: FastifyError, request: FastifyRequest, reply: FastifyReply): unknown;
+/**
+ * The 404 for an App with no admin: Fastify's own body without the query. Its
+ * default quotes the whole URL to the caller, and an app proxy request's URL
+ * carries a signature the storefront visitor must never see.
+ */
+export declare function notFoundHandler(request: FastifyRequest, reply: FastifyReply): unknown;
+/** A URL the router cannot read (`/%ZZ`, a path parameter too long): Fastify's status and code, without quoting the URL. */
+export declare function frameworkErrorHandler(error: FastifyError, _request: FastifyRequest, reply: FastifyReply): void;
 /** Fastify's log controller with the 404 line's URL redacted (the default writes the raw URL into the message). */
 export declare class RedactingLogController extends LogController {
     routeNotFound(request: FastifyRequest, _reply?: FastifyReply, _metadata?: unknown): void;

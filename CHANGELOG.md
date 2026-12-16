@@ -2,6 +2,27 @@
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
+## 0.16.0 (2026-12-16)
+
+A minor version, because the app proxy is new: nothing is breaking and there is no schema change. **Read the last entry
+before you upgrade: the first upkeep run deletes dead webhooks older than 30 days.**
+
+- `port-schema` accepts `unique: { caseSensitive: true }` (no `scopeByField`) and writes a plain unique index. It used to
+  stop with "unique.scopeByField is empty".
+- **Storefront pages can run an App's global actions through its Shopify app proxy: `compat: { appProxy: true }`.** New
+  `POST /_kit/app-proxy`, where `[app_proxy] url` in `shopify.app.toml` points. It checks Shopify's signature before it
+  reads the body, takes the same request theme code posts to Gadget's `/api/graphql`, and runs one global action that
+  `permissions` grants the `unauthenticated` or `shopify-storefront-customers` role. The action reads the signed-in
+  customer from `connections.shopify.currentAppProxy`. Off by default. No schema change. See the README, "Storefront
+  calls through the app proxy". Request logs now redact `logged_in_customer_id`.
+- **A 404, and the 400 for a URL that cannot be read, no longer quote the query string back to the caller.** An App with no
+  admin answered Fastify's default 404, which holds the whole URL; every App did for a path like `/%ZZ`. That URL can carry
+  a signature or a token. The status, `error` and `code` are the same; the 404's `message` keeps the method and path.
+- **Dead webhooks are deleted after 30 days instead of 90** (`RETAIN_DEAD_MS`). A dead delivery keeps its whole payload,
+  which can hold customer data, and 30 days is still time to find a cause and replay it. **The first upkeep run after an
+  App moves to this version deletes its dead webhooks older than 30 days: replay any you still need before you upgrade.**
+  Dead compliance webhooks are still kept until someone replays them. No table changes; only the inbox's comment does.
+
 ## 0.15.0 (2026-12-15)
 
 A minor version, because one change is breaking: an action that has timed out gets an error from calls that used to go

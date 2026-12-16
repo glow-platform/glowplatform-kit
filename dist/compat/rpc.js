@@ -146,7 +146,7 @@ function finished(id, status, output) {
     return status === "succeeded" ? { id, status, result: { data: null } } : { id, status: "failed", error: jobLost() };
 }
 export const MAX_BODY_DEPTH = 128;
-function tooDeep(value, max) {
+export function tooDeep(value, max) {
     const stack = [[value, 0]];
     while (stack.length) {
         const [v, d] = stack.pop();

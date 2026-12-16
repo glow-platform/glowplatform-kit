@@ -7,6 +7,7 @@ export interface GadgetField {
         required?: boolean;
         unique?: boolean | {
             scopeByField?: string;
+            caseSensitive?: boolean;
         };
         [rule: string]: unknown;
     };

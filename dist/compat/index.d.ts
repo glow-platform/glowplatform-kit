@@ -70,6 +70,13 @@ export interface CompatOptions {
      * refused. Default: none granted, every browser call refused. See permissions.ts.
      */
     permissions?: GadgetPermissions;
+    /**
+     * Serve `POST /_kit/app-proxy`, where the App's Shopify app proxy points: a
+     * storefront page runs a global action that `permissions` grants the
+     * `unauthenticated` or `shopify-storefront-customers` role. Needs
+     * `shopifyAuth`. Default: off, no route. README, "Storefront calls through the app proxy".
+     */
+    appProxy?: boolean;
     /** Override the 8 s commit limit (tests only). */
     maxTransactionMs?: number;
     /**
@@ -105,6 +112,7 @@ export declare function createCompat(options: CompatOptions, deps: {
     files?: () => FileStore;
 }): Promise<Compat>;
 export { mountRpc } from "./rpc.js";
+export { APP_PROXY_PATH, mountAppProxy } from "./app-proxy.js";
 export { shopifyConnections, shopLookup, ShopifyGraphqlError } from "./shopify.js";
 export type { ShopLookup, ShopifyClient, ShopifyConnectionsOptions, ShopTokenStatus } from "./shopify.js";
 export type { RpcPreHandler, RpcJobs } from "./rpc.js";
@@ -120,7 +128,7 @@ export { Schema } from "./schema.js";
 export { loadActions, actionSet } from "./actions.js";
 export type { ActionModule, ActionOptions, ActionSet } from "./actions.js";
 export { KitApiError, errors } from "./errors.js";
-export { Grants, SHOP_SESSION_ROLE } from "./permissions.js";
+export { CUSTOMER_ROLE, Grants, SHOP_SESSION_ROLE, VISITOR_ROLE } from "./permissions.js";
 export type { GadgetPermissions, GadgetRole } from "./permissions.js";
 export { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "./read.js";
 export type { StoredFile } from "./values.js";

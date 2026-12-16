@@ -9,6 +9,8 @@ export type { Keyring } from "./crypto.js";
 export { ShopifyAuthError, SessionTokenError, TokenKeyError, AuthSchemaError, TERMINAL_CODES } from "./errors.js";
 export type { ShopifyAuthErrorCode } from "./errors.js";
 export { parseShop, requireShop } from "./shop.js";
+export { verifyAppProxyRequest, signAppProxyQuery, AppProxyError, DEFAULT_APP_PROXY_TOLERANCE_SECONDS } from "./app-proxy.js";
+export type { AppProxyIdentity, AppProxyRefusal, VerifyAppProxyOptions } from "./app-proxy.js";
 export { TOKENS_TABLE, BREAKER_TABLE, AUTH_SCHEMA_SQL, AUTH_SCHEMA_COLUMNS } from "./store.js";
 export type { BreakerState, ShopStatus, ShopTokenInfo, TokenSet, TokenSource, TokenStamp } from "./store.js";
 export { INSTALL_PATH, CALLBACK_PATH } from "./oauth.js";
