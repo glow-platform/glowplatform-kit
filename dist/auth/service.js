@@ -400,6 +400,20 @@ export class ShopifyAuth {
         await this.ensureSchema();
         return this.#lockedOk(s, async (tx) => ({ ok: await this.store.delete(tx, s, opts.ifToken) }), { read: false });
     }
+    async deleteShopInTransaction(tx, shop, opts = {}) {
+        const s = this.#shop(shop);
+        const ms = this.#cfg.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS;
+        await tx.query(`select set_config('lock_timeout', $1, true)`, [`${Math.max(1, Math.floor(ms))}ms`]);
+        try {
+            await tx.query("select pg_advisory_xact_lock($1, hashtext($2))", [AUTH_LOCK_CLASS, s]);
+        }
+        catch (error) {
+            if (isLockTimeout(error))
+                throw new ShopifyAuthError("busy", s, `another holder kept the shop's token lock for over ${ms} ms`);
+            throw error;
+        }
+        return this.store.delete(tx, s, opts.ifToken);
+    }
     async probeToken(shop, opts = {}) {
         const s = this.#shop(shop);
         let token;

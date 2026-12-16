@@ -33,6 +33,7 @@ export const JOBS_ENV = {
     JOBS_SCHEDULE_GRACE_MS: "/health: a schedule is overdue when its latest slot is this old and unfired (default 180000).",
     KIT_TICK_AUDIENCE: "gcp, tick mode: the OIDC audience Cloud Scheduler's token must carry (the tick URL).",
     KIT_TICK_SERVICE_ACCOUNT: "gcp, tick mode: the service account email Cloud Scheduler signs as.",
+    KIT_TICK_SERVICE_ACCOUNT_NEXT: "gcp, tick mode, optional: a second service account the tick accepts, while the Scheduler job moves to it.",
 };
 export function jobsConcurrency(env, mode) {
     const poolMax = intFromEnv(env, "DB_POOL_MAX", POOL_DEFAULT_MAX, { min: 1, max: 100 });

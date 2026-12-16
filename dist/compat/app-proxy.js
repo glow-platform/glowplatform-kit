@@ -98,45 +98,47 @@ function publicErrors(e) {
 }
 export function mountAppProxy(fastify, engine, options) {
     const verified = new WeakMap();
-    fastify.post(APP_PROXY_PATH, {
-        bodyLimit: APP_PROXY_BODY_LIMIT,
-        onRequest: async (request, reply) => {
+    for (const path of [APP_PROXY_PATH, `${APP_PROXY_PATH}/`]) {
+        fastify.post(path, {
+            bodyLimit: APP_PROXY_BODY_LIMIT,
+            onRequest: async (request, reply) => {
+                try {
+                    verified.set(request, verifyAppProxyRequest(request.raw.url ?? "", { apiSecret: options.apiSecret }));
+                }
+                catch (error) {
+                    if (!(error instanceof AppProxyError))
+                        throw error;
+                    request.log.info({ reason: error.reason }, "app proxy: request refused");
+                    await reply.code(401).header("cache-control", "no-store").send({ errors: [{ message: "this request was not signed by Shopify" }] });
+                }
+            },
+        }, async (request, reply) => {
+            reply.header("cache-control", "no-store");
+            let call;
+            let shopId = null;
             try {
-                verified.set(request, verifyAppProxyRequest(request.raw.url ?? "", { apiSecret: options.apiSecret }));
+                const appProxy = verified.get(request);
+                if (!appProxy)
+                    throw new Error("app proxy: the request was not verified");
+                call = parseAppProxyCall(request.body);
+                shopId = await options.shops.idOf(appProxy.shop);
+                if (!shopId || (options.installed && !(await options.installed(shopId))))
+                    throw errors.permissionDeniedGlobalAction(storefrontRole(appProxy), call.action);
+                const { data } = await engine.handle({ op: "globalAction", action: call.action, params: call.params }, { kind: "shop", shopId, appProxy });
+                return call.answer({ result: data });
             }
             catch (error) {
-                if (!(error instanceof AppProxyError))
-                    throw error;
-                request.log.info({ reason: error.reason }, "app proxy: request refused");
-                await reply.code(401).header("cache-control", "no-store").send({ errors: [{ message: "this request was not signed by Shopify" }] });
+                const e = asBrowserError(error);
+                if (e.status >= 500 || e.body.errors.some(isUnexpected)) {
+                    request.log.error({ err: error }, "app proxy: the action failed");
+                    if (reportingOn())
+                        capture(error, { kind: "rpc", name: call ? `appProxy ${call.action}` : "appProxy", shop: { id: shopId ?? undefined } });
+                }
+                const told = publicErrors(e);
+                if (call && e.body.kind !== "graphql")
+                    return call.answer({ errors: told });
+                return reply.code(e.status).send({ errors: told });
             }
-        },
-    }, async (request, reply) => {
-        reply.header("cache-control", "no-store");
-        let call;
-        let shopId = null;
-        try {
-            const appProxy = verified.get(request);
-            if (!appProxy)
-                throw new Error("app proxy: the request was not verified");
-            call = parseAppProxyCall(request.body);
-            shopId = await options.shops.idOf(appProxy.shop);
-            if (!shopId || (options.installed && !(await options.installed(shopId))))
-                throw errors.permissionDeniedGlobalAction(storefrontRole(appProxy), call.action);
-            const { data } = await engine.handle({ op: "globalAction", action: call.action, params: call.params }, { kind: "shop", shopId, appProxy });
-            return call.answer({ result: data });
-        }
-        catch (error) {
-            const e = asBrowserError(error);
-            if (e.status >= 500 || e.body.errors.some(isUnexpected)) {
-                request.log.error({ err: error }, "app proxy: the action failed");
-                if (reportingOn())
-                    capture(error, { kind: "rpc", name: call ? `appProxy ${call.action}` : "appProxy", shop: { id: shopId ?? undefined } });
-            }
-            const told = publicErrors(e);
-            if (call && e.body.kind !== "graphql")
-                return call.answer({ errors: told });
-            return reply.code(e.status).send({ errors: told });
-        }
-    });
+        });
+    }
 }

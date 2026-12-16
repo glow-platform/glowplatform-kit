@@ -23,6 +23,7 @@ export declare const JOBS_ENV: {
     readonly JOBS_SCHEDULE_GRACE_MS: "/health: a schedule is overdue when its latest slot is this old and unfired (default 180000).";
     readonly KIT_TICK_AUDIENCE: "gcp, tick mode: the OIDC audience Cloud Scheduler's token must carry (the tick URL).";
     readonly KIT_TICK_SERVICE_ACCOUNT: "gcp, tick mode: the service account email Cloud Scheduler signs as.";
+    readonly KIT_TICK_SERVICE_ACCOUNT_NEXT: "gcp, tick mode, optional: a second service account the tick accepts, while the Scheduler job moves to it.";
 };
 /**
  * JOBS_CONCURRENCY, checked against the pool. Every running job can hold a

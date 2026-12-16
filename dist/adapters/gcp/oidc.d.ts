@@ -5,6 +5,8 @@ export declare const STALE_KEY_GRACE_MS: number;
 export interface OidcExpectation {
     audience: string;
     email: string;
+    /** A second account to accept, while the caller moves from `email` to it. */
+    nextEmail?: string;
 }
 /** `unavailable`: Google's keys could not be fetched, so the token could not be checked (not that it is bad). */
 export type OidcResult = {

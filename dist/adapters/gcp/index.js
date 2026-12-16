@@ -12,6 +12,7 @@ const SERVICE_ENV = {
     tick: ["KIT_TICK_AUDIENCE", "KIT_TICK_SERVICE_ACCOUNT"],
     push: ["KIT_PUSH_AUDIENCE", "KIT_PUSH_SERVICE_ACCOUNT"],
 };
+const NEXT_ACCOUNT_ENV = { tick: "KIT_TICK_SERVICE_ACCOUNT_NEXT" };
 export const gcpAdapter = {
     name: "gcp",
     requiredEnv: ["GLOW_RELEASE", "GOOGLE_CLOUD_PROJECT", "DB_SERVER_CA"],
@@ -32,7 +33,9 @@ export const gcpAdapter = {
         const m = /^Bearer\s+(\S+)$/i.exec(typeof authz === "string" ? authz : "");
         if (!m)
             return { ok: false, reason: "missing bearer token" };
-        const result = await oidc.verify(m[1], { audience, email });
+        const nextName = NEXT_ACCOUNT_ENV[caller];
+        const nextEmail = nextName && env[nextName]?.trim();
+        const result = await oidc.verify(m[1], { audience, email, ...(nextEmail ? { nextEmail } : {}) });
         if (result.ok)
             return { ok: true, principal: `google:${result.email}` };
         return result.unavailable ? { ok: false, reason: result.reason, unavailable: true } : { ok: false, reason: result.reason };

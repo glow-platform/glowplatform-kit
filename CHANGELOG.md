@@ -2,6 +2,26 @@
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
+## 0.17.0 (2026-12-16)
+
+A minor version, because `KIT_TICK_SERVICE_ACCOUNT_NEXT` is new and optional. Nothing is breaking, there is no schema
+change, and an App needs no change to upgrade. The last two entries fix an uninstall that could stall when the App's
+database connections were all in use.
+
+- **The app proxy answers Shopify's forwarded address.** Shopify adds a slash to the configured URL, so in 0.16.0 a theme's
+  call to `/apps/<subpath>` arrived at `/_kit/app-proxy/` and got a 404. `compat: { appProxy: true }` now serves both.
+  Nothing to change in `shopify.app.toml`. No schema change.
+- **A tick job can move to another service account with no refused tick**. New optional
+  `KIT_TICK_SERVICE_ACCOUNT_NEXT` on `gcp`: a second account that `POST /_kit/jobs/tick` accepts beside
+  `KIT_TICK_SERVICE_ACCOUNT`. The Pub/Sub webhook door never reads it. Unset, nothing changes. See the README, "The tick",
+  for the order to do it in. No schema change.
+- **Concurrent Shop lifecycle reads keep their transaction connection**. Locked token metadata reads use the existing transaction, so uninstall and related lifecycle work do not wait for another pooled connection while holding the Shop lock.
+- **An uninstall no longer needs a second database connection to delete the Shop's token**. It asked for one while
+  it already held a connection and the Shop's lock. With the pool full, or a pool of one, it could not get it: the
+  uninstall failed and its webhook was retried, so the Shop could stay installed with its token still stored. The token is
+  now deleted in the uninstall's own transaction, so the Shop's state, its cancelled jobs and the token change together or
+  not at all. A token from a newer install is still kept. `auth.deleteShop` called on its own is unchanged.
+
 ## 0.16.0 (2026-12-16)
 
 A minor version, because the app proxy is new: nothing is breaking and there is no schema change. **Read the last entry
@@ -48,6 +68,9 @@ through. There is no schema change. Read the first entry before you move an App 
   Kit's deletes, so it can still read those rows. If it throws, or outlives the delivery's time limit, the Kit deletes
   nothing on that attempt and the inbox retries, so it must be safe to repeat. An App without the hook behaves as before.
   No schema change. See the README, "Compliance webhooks".
+- **`port-schema` reads a model with a `hasOne` field**. Gadget names that field's target `child`, and `children`
+  only on a `hasMany`. The command looked for `children` on both, so it stopped on every model with a `hasOne`.
+
 
 ## 0.14.6 (2026-12-13)
 

@@ -1,5 +1,5 @@
 import type { Logger } from "pino";
-import { type Database } from "../db/database.js";
+import { type Database, type Queryable } from "../db/database.js";
 import { type Keyring } from "./crypto.js";
 import { type AdminGuardOptions } from "./admin-guard.js";
 import { type VerifiedSession } from "./session-token.js";
@@ -229,6 +229,14 @@ export declare class ShopifyAuth {
      * judged dead, so a reinstall's grant stored meanwhile survives.
      */
     deleteShop(shop: string, opts?: {
+        ifToken?: TokenStamp;
+    }): Promise<boolean>;
+    /**
+     * @internal Lifecycle already holds a transaction and has initialized auth via info().
+     * Keep deletion and the lifecycle writes atomic, using the same auth lock and
+     * token stamp as deleteShop, without acquiring a second pooled connection.
+     */
+    deleteShopInTransaction(tx: Queryable, shop: string, opts?: {
         ifToken?: TokenStamp;
     }): Promise<boolean>;
     /**

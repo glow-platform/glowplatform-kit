@@ -100,7 +100,7 @@ export class GoogleIdTokenVerifier {
             return { ok: false, reason: "token expired" };
         if (typeof claims.iat === "number" && claims.iat - SKEW_S > now)
             return { ok: false, reason: "token issued in the future" };
-        if (claims.email !== expect.email)
+        if (!claims.email || (claims.email !== expect.email && claims.email !== expect.nextEmail))
             return { ok: false, reason: "wrong service account" };
         if (claims.email_verified !== true && claims.email_verified !== "true")
             return { ok: false, reason: "email not verified" };

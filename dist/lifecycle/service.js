@@ -124,7 +124,7 @@ export class ShopLifecycle {
         try {
             return await runner.transaction(async () => {
                 await this.#lock(domain);
-                const info1 = await auth.info(domain);
+                const info1 = await auth.store.info(runner, domain);
                 if (!stillGranted(info0, info1))
                     throw new InstallInterruptedError(domain, "the Shop's token changed (an app/uninstalled, or a newer grant)");
                 await runner.afterCommit(() => {
@@ -182,7 +182,7 @@ export class ShopLifecycle {
             return;
         const changed = await runner.transaction(async () => {
             await this.#lock(domain);
-            const locked = await this.#d.auth().info(domain);
+            const locked = await this.#d.auth().store.info(runner, domain);
             if (!locked || locked.status !== "active")
                 return [];
             const lockedScopes = scopeList(locked.scope);
@@ -293,7 +293,7 @@ export class ShopLifecycle {
         try {
             return await runner.transaction(async () => {
                 await this.#lock(domain);
-                const info1 = await auth.info(domain);
+                const info1 = await auth.store.info(runner, domain);
                 if (!sameToken(info0, info1))
                     return "changed";
                 const triggered = ctx.triggeredAt instanceof Date && !Number.isNaN(ctx.triggeredAt.getTime()) ? ctx.triggeredAt.getTime() : null;
@@ -331,7 +331,7 @@ export class ShopLifecycle {
                 }
                 await recordUninstallStamp(runner, domain, info1 ? stampOf(info1) : null);
                 if (info1)
-                    await auth.deleteShop(domain, { ifToken: stampOf(info1) });
+                    await auth.deleteShopInTransaction(runner, domain, { ifToken: stampOf(info1) });
                 return result;
             });
         }
