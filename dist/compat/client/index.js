@@ -5,7 +5,7 @@ import { browserEnqueue } from "./enqueue.js";
 export { createClient, pluralOf, ACTION_REF, LIVE_INTERVAL_MS } from "./facade.js";
 export { httpTransport } from "./http.js";
 export { browserEnqueue, ENQUEUE_POLL_RETRIES, ENQUEUE_POLL_RETRY_PAUSE_MS } from "./enqueue.js";
-export { GadgetRecord, GadgetRecordList, isGadgetRecord } from "./records.js";
+export { ChangeTracking, GadgetRecord, GadgetRecordList, isGadgetRecord } from "./records.js";
 export { CombinedError, GadgetClientError, GadgetNotFoundError, GadgetOperationError, InvalidRecordError, KitGraphQLError, clientErrorOf, } from "./errors.js";
 export { RPC_PATH, FIELD_ARGS, FIELD_ARGS_KEY, JOB_RESULT_MAX_WAIT_MS, BROWSER_ENQUEUE_MAX_RETRIES, encodeSelect, hydrate } from "./wire.js";
 export function createBrowserApi(options = {}) {

@@ -69,7 +69,7 @@ export declare function recordFromRow(model: ModelMeta, row: Row, persisted: boo
 export declare function newRecord(model: ModelMeta): GadgetRecord;
 /**
  * Gadget's `save(record)`: validate and INSERT (new record) or UPDATE (only
- * the changed fields), then refresh the record from the row so `record.id`,
+ * the fields changed since the last save), then refresh the record from the row so `record.id`,
  * timestamps and defaults are set.
  */
 export declare function saveRecord(ctx: WriteContext, model: ModelMeta, record: GadgetRecord): Promise<void>;

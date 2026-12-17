@@ -1,7 +1,17 @@
 import type { PageInfo } from "./wire.js";
 declare const STATE: unique symbol;
+/**
+ * Which baseline a record's changes are measured from, as Gadget's own:
+ * the fields it was loaded with (the default everywhere), or those last saved.
+ * `save(record)` moves only the second.
+ */
+export declare const ChangeTracking: {
+    readonly SinceLoaded: 0;
+    readonly SinceLastPersisted: 1;
+};
+export type ChangeTracking = (typeof ChangeTracking)[keyof typeof ChangeTracking];
 interface RecordState {
-    original: Record<string, unknown>;
+    baselines: Record<ChangeTracking, Record<string, unknown>>;
     /** Server-side only: which model the record belongs to and whether it is stored yet. */
     meta: {
         model?: string;
@@ -14,13 +24,15 @@ export declare class GadgetRecord<Shape extends Record<string, unknown> = Record
     constructor(fields: Shape, meta?: RecordState["meta"]);
     getField(name: string): unknown;
     setField(name: string, value: unknown): void;
-    /** With a field name: whether that field changed since load. Without: whether any did. */
-    changed(name?: string): boolean;
-    /** `{ field: { current, previous } }` for every changed field, or one field's `{ changed, current, previous }`. */
-    changes(name?: string): Record<string, unknown>;
-    /** Forget changes: what is set now becomes the baseline (after a save). */
-    flushChanges(): void;
-    revertChanges(): void;
+    /** With a field name: whether that field changed. Without: whether any did. Since load, unless `tracking` says otherwise. */
+    changed(tracking?: ChangeTracking): boolean;
+    changed(name: string, tracking?: ChangeTracking): boolean;
+    /** `{ field: { current, previous } }` for every changed field, or one field's `{ changed, current, previous }`. Since load, unless `tracking` says otherwise. */
+    changes(tracking?: ChangeTracking): Record<string, unknown>;
+    changes(name: string, tracking?: ChangeTracking): Record<string, unknown>;
+    /** Forget changes: what is set now becomes that baseline. The other baseline is left alone. */
+    flushChanges(tracking?: ChangeTracking): void;
+    revertChanges(tracking?: ChangeTracking): void;
     /** The fields as JSON primitives (Dates as ISO strings), as Gadget's `toJSON()` gives them. */
     toJSON(): Shape;
 }

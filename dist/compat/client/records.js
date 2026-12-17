@@ -1,10 +1,11 @@
 const STATE = Symbol("kit.record");
+export const ChangeTracking = { SinceLoaded: 0, SinceLastPersisted: 1 };
 function snapshot(value) {
     return JSON.stringify(value instanceof Date ? value.toISOString() : (value ?? null));
 }
 export class GadgetRecord {
     constructor(fields, meta = {}) {
-        Object.defineProperty(this, STATE, { value: { original: { ...fields }, meta }, enumerable: false, writable: true });
+        Object.defineProperty(this, STATE, { value: { baselines: { [ChangeTracking.SinceLoaded]: { ...fields }, [ChangeTracking.SinceLastPersisted]: { ...fields } }, meta }, enumerable: false, writable: true });
         Object.assign(this, fields);
     }
     getField(name) {
@@ -13,29 +14,31 @@ export class GadgetRecord {
     setField(name, value) {
         this[name] = value;
     }
-    changed(name) {
-        const { original } = this[STATE];
+    changed(a, b) {
+        const [name, tracking] = trackingArgs(a, b);
+        const original = this[STATE].baselines[tracking];
         if (name !== undefined)
             return snapshot(this[name]) !== snapshot(original[name]);
-        return Object.keys(fieldsOf(this)).some((k) => this.changed(k)) || Object.keys(original).some((k) => !(k in this));
+        return Object.keys(fieldsOf(this)).some((k) => this.changed(k, tracking)) || Object.keys(original).some((k) => !(k in this));
     }
-    changes(name) {
-        const { original } = this[STATE];
+    changes(a, b) {
+        const [name, tracking] = trackingArgs(a, b);
+        const original = this[STATE].baselines[tracking];
         if (name !== undefined) {
-            return { changed: this.changed(name), current: this[name], previous: original[name] };
+            return { changed: this.changed(name, tracking), current: this[name], previous: original[name] };
         }
         const out = {};
         for (const k of new Set([...Object.keys(fieldsOf(this)), ...Object.keys(original)])) {
-            if (this.changed(k))
+            if (this.changed(k, tracking))
                 out[k] = { current: this[k], previous: original[k] };
         }
         return out;
     }
-    flushChanges() {
-        this[STATE].original = { ...fieldsOf(this) };
+    flushChanges(tracking = ChangeTracking.SinceLoaded) {
+        this[STATE].baselines[tracking] = { ...fieldsOf(this) };
     }
-    revertChanges() {
-        const { original } = this[STATE];
+    revertChanges(tracking = ChangeTracking.SinceLoaded) {
+        const original = this[STATE].baselines[tracking];
         for (const k of Object.keys(fieldsOf(this)))
             delete this[k];
         Object.assign(this, original);
@@ -43,6 +46,9 @@ export class GadgetRecord {
     toJSON() {
         return toPrimitive(fieldsOf(this));
     }
+}
+function trackingArgs(a, b) {
+    return typeof a === "number" ? [undefined, a] : [a, b ?? ChangeTracking.SinceLoaded];
 }
 export function fieldsOf(record) {
     return { ...record };

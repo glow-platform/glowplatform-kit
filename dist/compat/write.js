@@ -4,7 +4,7 @@ import { deleteIfUnreferenced, dropShare, lockKeyShared, recordShare } from "./f
 import { FileChangedError, FileExistsError, FileNotFoundError, fileKey, isPublicKey, servableType } from "../files/index.js";
 import { scopeCondition } from "../tenancy/index.js";
 import { SHOP_SESSION_ROLE } from "./permissions.js";
-import { fieldsOf, GadgetRecord, recordMeta } from "./client/records.js";
+import { ChangeTracking, fieldsOf, GadgetRecord, recordMeta } from "./client/records.js";
 import { errors, KitApiError } from "./errors.js";
 import { MAX_SQL_PARAMS, asScopeTarget, compileFilter, compileSearch, findMany, scopeSql, scopeTargetResolver } from "./read.js";
 import { q, Sql } from "./sql.js";
@@ -809,7 +809,7 @@ export async function saveRecord(ctx, model, record) {
         await refresh(ctx, model, record, id);
         return;
     }
-    const changed = new Set(Object.keys(fields).filter((k) => record.changed(k)));
+    const changed = new Set(Object.keys(fields).filter((k) => record.changed(k, ChangeTracking.SinceLastPersisted)));
     if (!changed.size)
         return;
     const id = String(record.id);
@@ -832,6 +832,6 @@ async function refresh(ctx, model, record, id) {
         if (ref.kind === "belongsTo")
             delete record[ref.name];
     Object.assign(record, fieldsOf(fresh));
-    record.flushChanges();
+    record.flushChanges(ChangeTracking.SinceLastPersisted);
     recordMeta(record).persisted = true;
 }

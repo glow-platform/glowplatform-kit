@@ -1,6 +1,6 @@
 export const LOCK_BASE = {
     "kit": {
-        "version": "0.17.0",
+        "version": "0.18.0",
         "license": "MIT",
         "dependencies": {
             "@fastify/static": "^10.1.11",

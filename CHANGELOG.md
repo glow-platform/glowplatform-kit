@@ -2,6 +2,22 @@
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
+## Unreleased
+
+## 0.18.0 (2026-12-16)
+
+A minor version, because an action's `onSuccess` may now do work it skipped before. There is no schema change. **If an
+`onSuccess` in your App calls `record.changed()` or `record.changes()`, read the entry below before you upgrade.**
+
+- **Behaviour change: an action's `onSuccess` can read what `run()` changed.** `record.changed()` and `record.changes()`
+  answered "nothing" after `save(record)`, because saving reset what they compare with. On Gadget they compare with the
+  record as it was loaded, before and after a save, and now they do here too. An `onSuccess` that asks, such as
+  `if (!record.changed("tags")) return`, starts doing its work: check that yours is ready to. After a save they also list
+  `updatedAt` (and `id` and `createdAt` after a create), as on Gadget. Code that used `changed()` to ask whether anything
+  is still unsaved passes the new `ChangeTracking.SinceLastPersisted` (from `@glowplatform/kit/compat/client`), which
+  `changed`, `changes`, `flushChanges` and `revertChanges` all take. A second `save` still writes only what changed since
+  the first. No schema change.
+
 ## 0.17.0 (2026-12-16)
 
 A minor version, because `KIT_TICK_SERVICE_ACCOUNT_NEXT` is new and optional. Nothing is breaking, there is no schema
