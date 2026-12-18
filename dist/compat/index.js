@@ -4,6 +4,7 @@ import { createBackendApi } from "./api.js";
 import { setDefaultHost } from "./context.js";
 import { connectionsStub, Engine } from "./engine.js";
 import { Schema } from "./schema.js";
+import { grantFilterWarnings } from "./grant-filters.js";
 import { shopSlotsFor } from "./shop-slots.js";
 import { shopifyConnections, shopLookup } from "./shopify.js";
 import { Runner } from "./tx.js";
@@ -16,6 +17,8 @@ export function currentAppUrlOf(env) {
 }
 export async function createCompat(options, deps) {
     const schema = new Schema(options.manifest);
+    for (const warning of await grantFilterWarnings(options.permissions, schema.models.values(), deps.root))
+        deps.logger.warn(warning);
     const runner = new Runner(deps.db, options.maxTransactionMs, (error) => deps.logger.error({ err: error }, "an onSuccess or rollback hook failed (the transaction outcome stands)"), shopSlotsFor(options.shopConcurrency, deps.env), deps.logger);
     const auth = options.shopifyAuth;
     const shops = schema.model("shopifyShop")?.columns.has("myshopifyDomain") ? shopLookup(schema, runner) : undefined;

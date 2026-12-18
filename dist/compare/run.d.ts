@@ -1,5 +1,5 @@
 import type { Manifest } from "../codegen/types.js";
-import { type GadgetInternalSource } from "../export/gadget.js";
+import type { GraphqlBody } from "../source/types.js";
 import { type CasesFile } from "./cases.js";
 import { type Bucket } from "./classify.js";
 import { type Hasher } from "./normalise.js";
@@ -32,12 +32,27 @@ export interface DetailRow {
     gadget: string;
     platform: string;
 }
+/**
+ * What compare asks of the Source's side: the App's read-only questions, in its API's GraphQL shape (the shape
+ * the Kit's compat answers on the Platform side), through the Source's own queue, retries and request limit.
+ * The Source's rows reader answers them when it can (Gadget's `GadgetInternalSource` does); compare names no
+ * Source itself (glow-platform#3274).
+ */
+export interface CompareSource {
+    /** The longest page the Source answers (Gadget: 250). */
+    readonly maxPage: number;
+    /** One read-only query. `dbReads`: what the Source's pricing counts for it. */
+    query<T extends Record<string, unknown>>(bucket: string, query: string, variables: Record<string, unknown> | undefined, dbReads: number): Promise<GraphqlBody<T>>;
+    /** The Source's credential scrubbed out of `text`. */
+    scrub(text: string): string;
+}
 export interface CompareOptions {
     /** The Kit App id the export ledger is keyed by (`--kit-app`, default the Gadget slug). */
     app: string;
     manifest: Manifest;
     models: string[];
-    source: GadgetInternalSource;
+    /** The Source's side of the comparison (Gadget's: GadgetInternalSource). */
+    source: CompareSource;
     platform: Platform;
     cases?: CasesFile | null;
     /** Shops the admin cases run for: a number (a spread sample) or "all". */

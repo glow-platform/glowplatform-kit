@@ -22,7 +22,7 @@ import { createCompat, DEFAULT_ACTION_TIMEOUT_MS, inProcessTransport, mountAppPr
 import { shopDomainIndexCheck } from "../compat/shop-domain-index.js";
 import { clientErrorOf, isDatabaseText } from "../compat/client/errors.js";
 import { errors as kitErrors } from "../compat/errors.js";
-import { installStateAdmit, shopJobGate } from "../lifecycle/admit.js";
+import { installStateAdmit, shopIdByDomain, shopJobGate } from "../lifecycle/admit.js";
 import { lifecycleModule } from "../lifecycle/module.js";
 import { ShopLifecycle } from "../lifecycle/service.js";
 import { INTERNAL } from "../tenancy/index.js";
@@ -234,6 +234,7 @@ export async function buildServer(app, host, env, opts = {}) {
                 mountDoors: jobsMode !== "worker",
                 compat: compat ? { runner: compat.runner, schema: compat.schema, shops: compat.shops, connectionsFor: compat.connectionsFor } : undefined,
                 admit: compat ? installStateAdmit(compat.schema) : undefined,
+                shopId: compat ? shopIdByDomain(compat.schema) : undefined,
             }),
         ]
         : [];

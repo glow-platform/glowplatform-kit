@@ -1,1 +1,1 @@
-export declare function exportCommand(args: string[]): Promise<number>;
+export declare function exportCommand(argv: string[]): Promise<number>;

@@ -30,6 +30,13 @@ export declare const api: Record<string, any>;
 /** The running App's logger (`import { logger } from "gadget-server"`). */
 export declare const logger: Record<string, any>;
 export type ActionOptions = KitActionOptions;
+/**
+ * Also a value, `undefined`: Gadget's JavaScript action template imports the type as one
+ * (`import { applyParams, save, ActionOptions } from "gadget-server"`) for its JSDoc. Gadget compiled
+ * that to CommonJS, where a missing name is just undefined; under native ESM and in the bundle a missing
+ * export fails the whole module, and `tsc` refuses a type-only name imported in a .js file (TS18042).
+ */
+export declare const ActionOptions: undefined;
 export type ActionContext = Record<string, any> & {
     params: Record<string, any>;
     record: any;
@@ -41,6 +48,16 @@ export type ActionContext = Record<string, any> & {
     signal: AbortSignal;
 };
 export type GlobalActionContext = Omit<ActionContext, "record">;
+/** What Gadget passes code that runs outside an action (a route, a helper given the App's context). */
+export type AmbientContext = {
+    api: any;
+    logger: any;
+    connections: any;
+    signal: AbortSignal;
+    emails: any;
+} & Record<string, any>;
+/** The App's `connections` (Gadget generates one per App; the Kit's is loose). */
+export type AppConnections = any;
 export type ActionRun = (context: ActionContext) => Promise<unknown> | unknown;
 export type ActionOnSuccess = (context: ActionContext) => Promise<unknown> | unknown;
 export type GlobalActionRun = (context: GlobalActionContext) => Promise<unknown> | unknown;

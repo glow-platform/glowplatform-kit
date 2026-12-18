@@ -2,4 +2,4 @@ export { ShopLifecycle, InstallInterruptedError, LIFECYCLE_LOCK_CLASS, UNINSTALL
 export type { LifecycleDeps } from "./service.js";
 export { lifecycleFor, lifecycleHandlers, lifecycleModule } from "./module.js";
 export { INSTALLED, UNINSTALLED, readInstallState, type InstallState } from "./state.js";
-export { installStateAdmit } from "./admit.js";
+export { installStateAdmit, shopIdByDomain } from "./admit.js";

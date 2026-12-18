@@ -4,12 +4,14 @@ import { ShopifyAuth, TOKEN_KEYS_ENV, parseShop } from "../auth/index.js";
 import { redactLogger } from "../app/request-log.js";
 import { releaseOf } from "../config/env.js";
 import { createDatabase, oneOffEnv } from "../db/database.js";
-import { GadgetInternalSource, GadgetSourceError } from "../export/gadget.js";
+import { GadgetSourceError } from "../export/gadget.js";
+import { takeSourceFlag } from "../source/index.js";
 import { DEFAULT_MAX_REQUESTS, DEFAULT_TOKEN_BATCH, runHandover, scrubText } from "../handover/index.js";
 import { pickAdapter } from "../runtime/start.js";
 const USAGE = `handover-tokens: usage:
   glow-kit handover-tokens --app <gadget-app> [--kit-app <id>] [--gadget-env development] [--shop <domain>[,<domain>]]
                            [--i-have-repointed] [--max-requests ${DEFAULT_MAX_REQUESTS}] [--key-stdin] [--report <file.json>]
+                           [--source gadget]
   environment: GADGET_API_KEY (or --key-stdin), SHOPIFY_API_KEY, SHOPIFY_API_SECRET, ${TOKEN_KEYS_ENV}, DATABASE_URL`;
 async function readStdin() {
     const chunks = [];
@@ -34,9 +36,15 @@ export function writeReport(file, text) {
         fs.closeSync(fd);
     }
 }
-export async function handoverCommand(args, deps = {}) {
+export async function handoverCommand(argv, deps = {}) {
     const out = deps.stdout ?? ((s) => void process.stdout.write(s));
     const err = deps.stderr ?? ((s) => void process.stderr.write(s));
+    const picked = takeSourceFlag(argv);
+    if ("error" in picked) {
+        err(`handover-tokens: ${picked.error}\n${USAGE}\n`);
+        return 2;
+    }
+    const args = picked.args;
     const flags = new Map();
     const bools = new Set();
     const valued = ["--app", "--kit-app", "--gadget-env", "--shop", "--max-requests", "--token-batch", "--report"];
@@ -128,9 +136,9 @@ export async function handoverCommand(args, deps = {}) {
             maxLockedCalls: 1,
             ...(deps.shopifyOrigin ? { shopify: { origin: deps.shopifyOrigin } } : {}),
         });
-        const source = new GadgetInternalSource({ app: gadgetApp, environment, key, ...(deps.fetch ? { fetch: deps.fetch } : {}), attempts: 4, ...(deps.gadgetBackoffMs !== undefined ? { backoffMs: deps.gadgetBackoffMs } : {}) });
-        source.setRequestGate(() => {
-            const n = Object.values(source.requests()).reduce((a, b) => a + b, 0);
+        const tokens = picked.source.tokens({ app: gadgetApp, environment, key, ...(deps.fetch ? { fetch: deps.fetch } : {}), attempts: 4, ...(deps.gadgetBackoffMs !== undefined ? { backoffMs: deps.gadgetBackoffMs } : {}) });
+        tokens.setRequestGate?.(() => {
+            const n = Object.values(tokens.requests()).reduce((a, b) => a + b, 0);
             if (n >= maxRequests)
                 throw new GadgetSourceError(`the handover's Gadget request limit (${maxRequests}) is reached`, "REQUEST_LIMIT");
         });
@@ -138,7 +146,7 @@ export async function handoverCommand(args, deps = {}) {
             app: kitApp,
             environment,
             auth,
-            source,
+            tokens,
             db,
             ...(shops ? { shops } : {}),
             tokenBatch,
@@ -153,7 +161,7 @@ export async function handoverCommand(args, deps = {}) {
             writeReport(reportPath, json + "\n");
         out(json + "\n");
         const c = report.counts;
-        err(`handover-tokens: ${source.label}: ${report.shops.length} Shop(s): ${Object.entries(c).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}; ${report.totalGadgetRequests} Gadget request(s) of ${maxRequests} allowed\n`);
+        err(`handover-tokens: ${tokens.label}: ${report.shops.length} Shop(s): ${Object.entries(c).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}; ${report.totalGadgetRequests} Gadget request(s) of ${maxRequests} allowed\n`);
         if (c.failed)
             return 1;
         if (c.pending || c.imported || c.refreshed)

@@ -8,6 +8,7 @@ import { buildServer } from "../app/server.js";
 import { intFromEnv } from "../config/env.js";
 import { jobsModeFromEnv } from "../jobs/jobs.js";
 import { egressWaitForStart, logEgressWait } from "./egress.js";
+import { registerGadgetServerResolve } from "./source-loader.js";
 const ADAPTERS = { local: localAdapter, gcp: gcpAdapter };
 export const ADAPTER_NAMES = Object.keys(ADAPTERS);
 export function pickAdapter(name) {
@@ -27,6 +28,7 @@ export function appModulePath(entry, cwd = process.cwd()) {
 }
 export async function loadAppModule(entry, cwd = process.cwd()) {
     const file = appModulePath(entry, cwd);
+    registerGadgetServerResolve();
     const mod = await import(pathToFileURL(file).href);
     const app = mod.default ?? mod.app;
     if (!isAppDefinition(app))

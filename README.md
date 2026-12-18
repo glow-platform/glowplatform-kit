@@ -45,7 +45,7 @@ const route: RouteHandler<{ Querystring: { name?: string } }> = async ({ request
 export default route;
 ```
 
-Install the Kit, then start the App. From Node 22.18 on, Node strips the types as it loads a `.ts` file, so these two run as they are. On an earlier Node 22, or for an App ported with TSX, extensionless relative imports or bare `gadget-server` imports, install `tsx` and start with `NODE_OPTIONS=--import=tsx`.
+Install the Kit, then start the App. From Node 22.18 on, Node strips the types as it loads a `.ts` file, so these two run as they are. On an earlier Node 22, or for an App ported with TSX or extensionless relative imports, install `tsx` as an App dependency: `glow-kit` loads it itself before it runs App source, so no `NODE_OPTIONS` is needed. Bare `gadget-server` imports need no package: the Kit answers them (`@glowplatform/kit/compat/gadget-server`).
 
 ```sh
 npm init -y && npm pkg set type=module

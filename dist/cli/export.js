@@ -10,7 +10,8 @@ import { webhookSecrets } from "../webhooks/headers.js";
 import { releaseOf } from "../config/env.js";
 import { redactLogger } from "../app/request-log.js";
 import { LocalFileStore } from "../adapters/local/file-store.js";
-import { CREDITS_BASIS, estimateCredits, ExportBusyError, GadgetInternalSource, runExport } from "../export/index.js";
+import { gadget as gadgetSource, takeSourceFlag } from "../source/index.js";
+import { CREDITS_BASIS, estimateCredits, ExportBusyError, runExport } from "../export/index.js";
 const USAGE = `export: usage:
   glow-kit export --app <gadget-app> --manifest <manifest.ts> [--key-stdin] [--kit-app <id>] [--models a,b]
                   [--gadget-env development] [--confirm-env <the same name, when it is not development>]
@@ -31,7 +32,13 @@ function int(v, name, fallback) {
         throw new Error(`${name} must be a whole number`);
     return Number(v);
 }
-export async function exportCommand(args) {
+export async function exportCommand(argv) {
+    const picked = takeSourceFlag(argv);
+    if ("error" in picked) {
+        process.stderr.write(`export: ${picked.error}\n${USAGE}\n`);
+        return 2;
+    }
+    const args = picked.args;
     const flags = new Map();
     const bools = new Set();
     const valued = ["--app", "--kit-app", "--manifest", "--gadget-env", "--confirm-env", "--models", "--files", "--orphans", "--max-rows", "--max-requests", "--page-size", "--concurrency", "--report", "--not-seen-file", "--app-module"];
@@ -99,7 +106,7 @@ export async function exportCommand(args) {
     }
     const wanted = flags.get("--models")?.split(",").map((s) => s.trim()).filter(Boolean);
     const models = manifest.importOrder.filter((m) => !wanted || wanted.includes(m));
-    const source = new GadgetInternalSource({ app: gadgetApp, environment, key });
+    const source = gadgetSource.rows({ app: gadgetApp, environment, key });
     const kitApp = flags.get("--kit-app") ?? gadgetApp;
     const reportPath = flags.get("--report");
     const notSeenPath = path.resolve(flags.get("--not-seen-file") ?? (reportPath ? `${reportPath.replace(/\.json$/, "")}.not-seen.tsv` : `glow-kit-export-${kitApp}.not-seen.tsv`));

@@ -29,4 +29,4 @@ export declare function cliSecrets(key: string, env: Record<string, string | und
  * `mode` applies only to a file it creates, so a pre-existing 0644 file kept its mode (glow-platform#168, item 7).
  */
 export declare function writeReport(file: string, text: string): void;
-export declare function handoverCommand(args: string[], deps?: HandoverCommandDeps): Promise<number>;
+export declare function handoverCommand(argv: string[], deps?: HandoverCommandDeps): Promise<number>;

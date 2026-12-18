@@ -1,10 +1,12 @@
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseRouteFile, routeFiles } from "../app/routes.js";
 import { actionFiles } from "../compat/actions.js";
 import { KIT_VERSION } from "../health/index.js";
 import { KIT_PACKAGE } from "../kit-package.js";
 import { BUNDLE_DIR, BUNDLE_FILE, BUNDLE_RECORD_VERSION, listTree, RECORD_FILE } from "../runtime/pick-bundle.js";
+import { GADGET_SERVER_TARGET, ownGadgetServerUrl } from "../runtime/source-loader.js";
 import { appModulePath, loadAppModule } from "../runtime/start.js";
 export { KIT_PACKAGE };
 const ENTRY_FILE = "entry.mjs";
@@ -135,6 +137,17 @@ export async function buildBundle(opts = {}) {
         const plugin = {
             name: "glow-kit-build",
             setup(build) {
+                build.onResolve({ filter: /^gadget-server(\/shopify)?$/ }, async (args) => {
+                    if (args.pluginData?.glowKit)
+                        return undefined;
+                    const opts = { resolveDir: args.resolveDir, kind: args.kind, importer: args.importer, pluginData: { glowKit: true } };
+                    for (const spec of [args.path, GADGET_SERVER_TARGET]) {
+                        const r = await build.resolve(spec, opts);
+                        if (!r.errors.length && r.path)
+                            return { path: r.path };
+                    }
+                    return { path: fileURLToPath(ownGadgetServerUrl()) };
+                });
                 build.onResolve({ filter: /.*/ }, async (args) => {
                     if (args.pluginData?.glowKit)
                         return undefined;

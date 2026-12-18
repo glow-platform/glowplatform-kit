@@ -10,7 +10,7 @@ export { replayWebhook, replayWebhooks, BULK_REPLAY_LIMIT, BULK_REPLAY_MAX, type
 export { runUpkeep, UPKEEP_ACTION, UPKEEP_SCHEDULE, upkeepSchedule, RETAIN_PROCESSED_MS, RETAIN_EVENTS_MS, RETAIN_DEAD_MS, RECEIVED_MAX_AGE_MS, type UpkeepResult } from "./upkeep.js";
 export { inboxLag, deadLetters, LAG_BEHIND_SECONDS, LAG_STALLED_SECONDS, DLQ_RECENT_WINDOW_HOURS, DLQ_SOFT_CAP, DLQ_OVER_SOFT_CAP, INBOX_MISSING, INBOX_MISSING_HINT, INBOX_UNREADABLE } from "./health.js";
 export { createUpsert, noUpsert, UpsertError, type UpsertDeps } from "./upsert.js";
-export { canonicalFields, canonicalName, parseMeta, verifyHmac, signWebhook, webhookSecrets, isTopic, payloadShop, PAYLOAD_SHOP_FIELD, type CanonicalField, type ParsedMeta } from "./headers.js";
+export { canonicalFields, canonicalName, parseMeta, verifyHmac, signWebhook, webhookSecrets, isTopic, payloadShop, payloadShopId, PAYLOAD_SHOP_FIELD, PAYLOAD_SHOP_ID_PATH, type CanonicalField, type ParsedMeta } from "./headers.js";
 export { WEBHOOKS_SCHEMA_SQL, ensureWebhooksSchema, INBOX_TABLE, USAGE_TABLE, QUARANTINE_TABLE, EVENTS_TABLE } from "./schema.js";
 export { Quarantine, quarantineHealth, QUARANTINE_REASONS, FORGED_REASONS, QUARANTINE_FLUSH_MS, RETAIN_QUARANTINE_DAYS, type QuarantineReason } from "./quarantine.js";
 export * from "./types.js";

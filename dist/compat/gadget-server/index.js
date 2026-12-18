@@ -79,3 +79,4 @@ export const logger = new Proxy(Object.create(null), {
         return typeof v === "function" ? v.bind(l) : v;
     },
 });
+export const ActionOptions = undefined;

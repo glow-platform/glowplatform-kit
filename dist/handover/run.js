@@ -3,9 +3,6 @@ import { ShopifyAuthError, TokenKeyError, parseShop } from "../auth/index.js";
 import { ensureKitSchema } from "../db/kit-schema.js";
 import { readInstallState } from "../gdpr/state.js";
 import { HANDOVER_PRESENT_SQL, HANDOVER_SCHEMA_SQL, HANDOVER_TABLE } from "./schema.js";
-export const SHOP_MODEL = "shopifyShop";
-export const SHOP_LIST_SELECT = ["id", "myshopifyDomain", "state"];
-export const TOKEN_SELECT = ["myshopifyDomain", "state", "accessToken", "refreshToken", "accessTokenExpiresAt", "refreshTokenExpiresAt"];
 export const DEFAULT_MAX_REQUESTS = 20;
 export const DEFAULT_TOKEN_BATCH = 25;
 export const REFRESHES = 2;
@@ -69,22 +66,12 @@ export class StateStore {
     }
 }
 function tokenSetOf(row, shop) {
-    const accessToken = row.accessToken;
-    if (typeof accessToken !== "string" || !accessToken)
-        return null;
-    const text = (v) => (typeof v === "string" && v ? v : null);
-    return {
-        shop,
-        accessToken,
-        refreshToken: text(row.refreshToken),
-        accessTokenExpiresAt: text(row.accessTokenExpiresAt),
-        refreshTokenExpiresAt: text(row.refreshTokenExpiresAt),
-    };
+    return row.set ? { shop, ...row.set } : null;
 }
 function needsGadgetSet(info) {
     return !info || (info.source === "import" && info.status === "active");
 }
-export async function runHandover(o) {
+export async function runTokenHandover(o) {
     if (o.environment !== "development" && o.repointed !== true) {
         throw new HandoverError("gate", "not_repointed", `refusing: environment ${JSON.stringify(o.environment.slice(0, 40))} is not development and the caller has not repointed the Shopify App at the Kit; nothing was called`);
     }
@@ -98,7 +85,7 @@ export async function runHandover(o) {
         const counts = {};
         for (const r of reports)
             counts[r.state === "skipped" ? `skipped_${r.skipped}` : r.state] = (counts[r.state === "skipped" ? `skipped_${r.skipped}` : r.state] ?? 0) + 1;
-        const gadgetRequests = o.source.requests();
+        const gadgetRequests = o.tokens.requests();
         return {
             app: o.app,
             environment: o.environment,
@@ -119,13 +106,11 @@ export async function runHandover(o) {
         }
     }
     const found = [];
-    let after = null;
-    for (;;) {
-        const page = await o.source.listPage(SHOP_MODEL, { first: 250, after, select: [...SHOP_LIST_SELECT] });
-        for (const row of page.rows) {
-            const shop = parseShop(row.myshopifyDomain);
+    for await (const rows of o.tokens.listShops()) {
+        for (const row of rows) {
+            const shop = parseShop(row.domain);
             if (!shop) {
-                reports.push({ shop: String(row.myshopifyDomain ?? "").slice(0, 80), state: "skipped", skipped: "bad_domain" });
+                reports.push({ shop: String(row.domain ?? "").slice(0, 80), state: "skipped", skipped: "bad_domain" });
                 continue;
             }
             if (wanted && !wanted.includes(shop))
@@ -134,11 +119,8 @@ export async function runHandover(o) {
                 reports.push({ shop, state: "skipped", skipped: "not_installed" });
                 continue;
             }
-            found.push({ id: String(row.id), shop });
+            found.push({ id: row.id, shop });
         }
-        if (!page.hasNextPage || !page.endCursor)
-            break;
-        after = page.endCursor;
     }
     if (wanted)
         for (const w of wanted)
@@ -154,7 +136,7 @@ export async function runHandover(o) {
         await states.seen(f.shop, f.id);
         todo.push(f);
     }
-    say(`handover: ${found.length} installed Shop(s) in ${o.source.label}; ${todo.length} to do, ${found.length - todo.length} already verified`);
+    say(`handover: ${found.length} installed Shop(s) in ${o.tokens.label}; ${todo.length} to do, ${found.length - todo.length} already verified`);
     for (let i = 0; i < todo.length; i += batch) {
         const chunk = todo.slice(i, i + batch);
         const infos = new Map();
@@ -166,9 +148,9 @@ export async function runHandover(o) {
         const uninstalled = new Set();
         if (needing.length) {
             try {
-                const page = await o.source.listPage(SHOP_MODEL, { first: needing.length, after: null, select: [...TOKEN_SELECT], ids: needing.map((f) => f.id) });
+                const rows = await o.tokens.readTokens(needing);
                 for (const f of needing) {
-                    const row = page.rows.find((r) => parseShop(r.myshopifyDomain) === f.shop);
+                    const row = rows.find((r) => parseShop(r.domain) === f.shop);
                     if (row && readInstallState(row.state) !== "installed")
                         uninstalled.add(f.shop);
                     else

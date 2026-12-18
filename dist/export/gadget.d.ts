@@ -1,3 +1,4 @@
+import type { GraphqlBody } from "../source/types.js";
 import type { ExportSource, SourceFile, SourcePage } from "./types.js";
 export declare const GADGET_MAX_PAGE = 250;
 /** The longest wait between attempts, whatever Retry-After asks. */
@@ -44,22 +45,23 @@ export declare class GadgetSourceError extends Error {
 }
 /** Refuse anything but a query document (this module writes every document itself). */
 export declare function assertQueryDocument(query: string): void;
-export interface GraphqlBody<T> {
-    data?: T;
-    errors?: Array<{
-        message: string;
-        path?: Array<string | number>;
-        extensions?: {
-            code?: string;
-        };
-    }>;
-}
+/** A GraphQL answer (the type moved to the Source seam, src/source/types.ts; kept here for existing imports). */
+export type { GraphqlBody } from "../source/types.js";
 export declare class GadgetInternalSource implements ExportSource {
     #private;
     readonly label: string;
     readonly endpoint: string;
     constructor(opts: GadgetSourceOptions);
     requests(): Record<string, number>;
+    /** The longest page Gadget answers: compare (src/compare) pages by it. */
+    readonly maxPage = 250;
+    /** A download from a Gadget host is a Gadget request: the export counts it against the request limit. */
+    servesUrl(url: string): boolean;
+    /** Gadget's credits for this many requests and DB reads: an estimate, as `estimateCredits` says. */
+    estimateCost(requests: number, dbReads: number): {
+        estimatedCredits: number;
+        basis: string;
+    };
     /** The run's request limit, checked before every request (retries included). */
     setRequestGate(gate: (() => void) | undefined): void;
     /** DB reads, as Gadget's pricing counts them: one per list page and file-URL query answered, one per model counted. */

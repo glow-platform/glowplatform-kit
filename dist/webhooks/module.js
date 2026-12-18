@@ -3,7 +3,7 @@ import { intFromEnv } from "../config/env.js";
 import { withTimeout } from "../db/database.js";
 import { logLimiter } from "../health/log-limit.js";
 import { checkTopicBelongsToApp, resolveWebhooks, selectDoors } from "./declare.js";
-import { canonicalFields, isTopic, parseMeta, payloadShop, SHOP_DOMAIN, verifyHmac, webhookSecrets } from "./headers.js";
+import { canonicalFields, isTopic, parseMeta, payloadShop, payloadShopId, SHOP_DOMAIN, verifyHmac, webhookSecrets } from "./headers.js";
 import { deadLetters, inboxLag } from "./health.js";
 import { Processor } from "./process.js";
 import { FORGED_REASONS, Quarantine, QUARANTINE_FLUSH_MS, quarantineHealth } from "./quarantine.js";
@@ -58,6 +58,7 @@ export function webhooksModule(opts) {
                 jobs: kit.jobs,
                 handlerFor,
                 admit: opts.admit,
+                shopId: opts.shopId,
                 logger,
                 usageFlushMs: intFromEnv(kit.env, "WEBHOOKS_USAGE_FLUSH_MS", USAGE_FLUSH_MS, { min: 100, max: 60_000 }),
             });
@@ -237,6 +238,7 @@ class Doors {
             door,
             payload: body.toString("utf8"),
             bodySha256: createHash("sha256").update(body).digest("hex"),
+            payloadShopId: payloadShopId(meta.topic, body),
         };
         const release = this.rules.admission.tryAcquire();
         if (!release) {
@@ -250,6 +252,8 @@ class Doors {
                 const o = result.otherBody;
                 this.#warn(request, `${door}:other-body:${meta.topic}`, { webhook: { door, topic: o.topic, eventId: o.eventId, resource: o.resource, claimedSha256: o.claimedSha256?.slice(0, 12) ?? null, sha256: o.sha256.slice(0, 12) } }, "webhook event already claimed with another body: stored and processed, not counted again");
             }
+            if (!result.stored && "dropped" in result && result.dropped === "shop mismatch")
+                return this.#quarantine(request, reply, door, "shop mismatch", fields);
             if (!result.stored && "dropped" in result)
                 return answer(reply, 200, DOOR_ANSWER.dropped);
             return answer(reply, 200, result.stored && !result.duplicateEvent ? DOOR_ANSWER.stored : DOOR_ANSWER.duplicate);

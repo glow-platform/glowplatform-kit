@@ -1,9 +1,9 @@
 import { CopyStopped, copyPage, kitShopIdFor, planFiles, rawFile, shopIdFor, URL_REFRESH_MARGIN_MS } from "./files.js";
-import { CREDITS_BASIS, estimateCredits } from "./gadget.js";
 import { redactedRows, redactedShopIds, redactionOf, shopRedactedForFile, shopRootOf, unappliedGadgetRedactions } from "./redaction.js";
 import { castOf, columnValue, ExportPlanError, filesDigest, planModel, quoteIdent as q, rowDigest } from "./rows.js";
 import { ensureExportSchema } from "./schema.js";
 import { refuseDuplicateShopDomains } from "./shop-domains.js";
+import { NO_COST_BASIS } from "./types.js";
 export const DEFAULT_PAGE_SIZE = 250;
 const MAX_PARAMS = 60000;
 export class ExportBusyError extends Error {
@@ -161,7 +161,7 @@ export async function runExport(opts) {
             pass,
             models: [],
             requests: {},
-            gadget: { requests: 0, dbReads: 0, estimatedCredits: 0, basis: CREDITS_BASIS },
+            gadget: { requests: 0, dbReads: 0, ...costOf(source, 0, 0) },
             conflicts: 0,
             kitDeleted: 0,
             redacted: 0,
@@ -192,7 +192,7 @@ export async function runExport(opts) {
         });
         try {
             for (const plan of plans) {
-                const r = await exportModel({ ...opts, store, pageSize, startedAt }, plan, pass, { guard, gadgetRequest, alive }, (n) => (rowsRead += n));
+                const r = await exportModel({ ...opts, store, pageSize, startedAt }, plan, pass, { guard, gadgetRequest, alive, servesUrl: (url) => source.servesUrl?.(url) === true }, (n) => (rowsRead += n));
                 report.models.push(r);
             }
         }
@@ -208,7 +208,7 @@ export async function runExport(opts) {
         if (gadgetDownloads)
             report.requests._fileDownloads = gadgetDownloads;
         const dbReads = (source.dbReads?.() ?? 0) - startDbReads;
-        report.gadget = { requests: made(), dbReads, estimatedCredits: estimateCredits(made(), dbReads), basis: CREDITS_BASIS };
+        report.gadget = { requests: made(), dbReads, ...costOf(source, made(), dbReads) };
         report.conflicts = report.models.reduce((n, m) => n + m.conflicts, 0);
         report.kitDeleted = report.models.reduce((n, m) => n + m.kitDeleted, 0);
         report.redacted = report.models.reduce((n, m) => n + m.redacted, 0);
@@ -220,6 +220,9 @@ export async function runExport(opts) {
     });
 }
 const total = (r) => Object.values(r).reduce((a, b) => a + b, 0);
+function costOf(source, requests, dbReads) {
+    return source.estimateCost?.(requests, dbReads) ?? { estimatedCredits: 0, basis: NO_COST_BASIS };
+}
 async function exportModel(opts, plan, pass, run, countRows) {
     const { guard } = run;
     const { app, db, source, manifest } = opts;
@@ -267,6 +270,7 @@ async function exportModel(opts, plan, pass, run, countRows) {
             sleep: opts.sleep,
             refreshMarginMs: opts.refreshMarginMs ?? URL_REFRESH_MARGIN_MS,
             gadgetRequest: run.gadgetRequest,
+            servesUrl: run.servesUrl,
             maxRefreshFailures: opts.maxRefreshFailures,
             statusRetries: opts.downloadRetries,
             ...(shopRoot ? { shopRedacted: (tx, shopId) => shopRedactedForFile(tx, shopRoot, shopId) } : {}),

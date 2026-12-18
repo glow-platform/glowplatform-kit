@@ -4,6 +4,112 @@ Versions before 0.8.3 are described in their commit messages; this file starts a
 
 ## Unreleased
 
+## 0.19.1 (2026-12-18)
+
+A patch version: one additive field, nothing removed or changed, and no schema change.
+
+- **`/health` `env.ok`**: `true` when no required env is missing, `false` otherwise, in the
+  public and the full body. It says what `env.missingRequired` says without naming anything, so the Platform's
+  release watch can keep its "required env missing" verdict once the names leave the public body. Additive: no
+  field is removed or changed.
+
+## 0.19.0 (2026-12-18)
+
+A minor version, because public `/health` now returns less to an unauthenticated caller. There is no schema change.
+**If anything reads Shopify auth counts, the key id, the Kit version, the adapter, database diagnostics or the
+timestamp from an unauthenticated `/health`, read the first entry below before you upgrade:** those callers must now
+send the internal tick bearer to get the full body. New in this release: `glow-kit assess`, `glow-kit port`, the
+Source readers, the porting playbook, and `glow-kit compare cases`.
+
+- **Public `/health` omits Shopify auth counts and key id, Kit version, adapter,
+  database diagnostics and timestamp**. Existing public Platform fields
+  (`app`, `release`, `db.ok`, checks, and temporarily missing env names) remain compatible;
+  Authenticating their consumers before removing more detail is tracked separately.
+  A bearer verified by the existing internal tick authentication returns the full body
+  (local `KIT_SERVICE_SECRET`, or GCP's configured tick signer and audience).
+
+- **Unsupported grant filters are named at startup and by `check-portability`**.
+  Exact Shop predicates are recognized against each model's actual manifest scope column;
+  other predicates, extra conditions, missing/unreadable files and filtered global actions warn
+  with their role, model/action, file and remedy. This compatibility release keeps existing grants;
+  it does not evaluate Gelly. **The next breaking release will refuse unsupported grant filters.**
+  The existing refusal for filtered reads on global models remains. No schema change.
+
+- **A signed webhook whose body names another Shop's id is refused**. Shopify signs only the body, so a captured
+  delivery can be re-sent with another Shop's domain in the header. The doors already compared the domain in five topics.
+  Now a Shop id in the body must also match the `shopifyShop` row for the header's domain. This covers
+  `app_subscriptions/update`, `app_subscriptions/approaching_capped_amount`, `app_purchases_one_time/update`,
+  `app/scopes_update`, `delivery_promise_settings/update`, `fulfillment_events/*`, `metafield_definitions/create` and
+  `update`, and `product_feeds/*`. A mismatch is answered `200 dropped` and counted as `shop mismatch`.
+  **Still not checkable: every other topic**, products, orders, customers, inventory and refunds included, because their
+  bodies have no field for the Shop. No schema change.
+
+- **New: `glow-kit assess <path>` says how a Gadget App will move, before anyone starts**. It reads
+  the repository with no network, no Gadget account and none of its code run (schemas, action options, permissions and
+  settings are read as plain literals, as `port-schema` reads them), never opens an env file, and writes two files:
+  `inventory.json`, the App in a Source-neutral shape (`glow-kit.inventory/v1`: models and fields, relations, actions,
+  schedules, routes, roles and grants, scopes, API version, webhook topics, the app proxy, extensions and their kinds,
+  the admin's framework, and every environment variable the code reads), which a later `glow-kit port` reads; and
+  `report.md`, which sorts what it found into moved by script, needs an agent (with file and line), works differently
+  on the Kit (a live query polls, a long admin request becomes a job, a transaction commits within 8 s) and not
+  supported by the Kit, lists the traps and the steps a person will be asked for, and ends with a verdict and a size.
+  Only a finding the Kit has no answer for makes the verdict `unsupported` and the exit 4; an App whose findings only
+  work differently exits 0, as the three Glow Apps that moved do. New subpath `…/assess` (`assessRepository`). See the README, "Assess an
+  App before a move". No schema change.
+- **New: `glow-kit port <path>` makes the mechanical half of a move from Gadget, and lists the rest**.
+  It writes `app.ts` (the App id, Shopify auth with the scopes, the compat block, every schedule through
+  `fromGadgetScheduler`, the webhook handlers as stubs naming what Gadget wrote, and the GDPR map), runs `port-schema`
+  when given the types snapshot, rewrites `@gadgetinc/react` to the Kit's hooks, `useGadget()` to a session module,
+  `module.exports.<name>` to ESM and Gadget's per-model context types to `ActionContext`, rewrites `package.json` and
+  `tsconfig.json`, points both Shopify configs at the Platform with the subscriptions `webhooks toml` writes, removes
+  Gadget's workflows and agent notes, writes the App's CI, and puts every finding that needs an agent, and every edit it
+  did not make, in `PORTING.md` with file and line. No network, none of the App's code run, nothing written outside the
+  App; client ids, topics and the App id come from flags or the inventory. A second run changes nothing; `--dry-run`
+  writes nothing. See the README, "Port an App". No schema change.
+- **New: a Source is four readers, and Gadget is one**. The Kit's moving commands now reach the
+  App's old home through four interfaces, exported from the new subpath `…/source`: an inventory reader (the repository
+  into `glow-kit.inventory/v1`), the export's `ExportSource` (rows and files), a `TokenReader` (each installed Shop's
+  Shopify token set) and `QuietAndForward` (a plan for stopping the old schedules and sending the old address on: for
+  Gadget, the scheduler triggers to remove and a generated `api/routes/GET-[...].js` that answers 302, never a call to
+  Gadget; nothing reads it yet). Gadget implements all four and is the only Source registered; `--source gadget` names
+  it on `assess`, `port`, `port-schema`, `export`, `handover-tokens` and `compare`, and is the default, so every existing
+  command line behaves, prints and exits as before. The export, handover and compare engines no longer import Gadget's
+  code, and `test/unit/source-boundary.test.ts` fails the build if one does. `port-schema` takes the inventory as its
+  input: `--inventory <inventory.json>` in place of `<models-dir>` writes the same files byte for byte, `port` reads its
+  models from the inventory, and the inventory's `models[]` gains an optional `definition` (the whole model, as
+  `port-schema` reads it; still `v1`). For library callers: `runHandover` takes `tokens` (a `TokenReader`) or, as
+  before, `source`; `runTokenHandover` is the engine. An `ExportSource` of your own now says through `servesUrl` which
+  download URLs count as requests to it, and through `estimateCost` what a run costs; without them no download counts
+  and the report's estimate is 0. See the README, "Sources: the four readers", with a worked reading of the Shopify app
+  template on Postgres and Prisma (nothing built for it). No schema change.
+- **New: the porting playbook, `docs/porting-playbook.md`, shipped in the package**. One
+  section per finding code `assess` raises and per checkbox kind `port` writes (the anchor is the code), each saying
+  how to find the case, what Gadget did, what the Kit does, the fix with a before and after, and how to verify it;
+  plus the order of work, when a port is done, what an agent must not do in a port, and the differences no finding
+  catches. `PORTING.md` links to it on the public mirror, where a Client can open it. `glow-kit port` now adds a
+  section to the App's `AGENTS.md` (creating the file when there is none, once only) that points an agent at
+  `PORTING.md` and the playbook and names what it must not do. The public export ships this one document and holds it
+  to the shipped-code leak rules; any other doc is still internal. `assess`'s `source-env` fix now names `GLOW_ENV`,
+  the variable the Kit reads (it said `GLOW_ENVIRONMENT`). No schema change.
+- **A ported App needs no `gadget-server` shim package and no `NODE_OPTIONS`**. The Kit now answers
+  `import … from "gadget-server"` and `"gadget-server/shopify"` itself: at run time (a resolve hook it registers before it
+  loads App source), in `glow-kit build`'s bundle (the same rule in esbuild) and under `tsc` (the `paths` that
+  `tsconfig.compat.json` already had). An App that still installs its own `gadget-server` package keeps getting it, so a
+  shim can be removed in a commit of its own. The CLI now loads the App's own `tsx` before any command that runs App
+  source when nothing loaded it already, so `glow-kit migrate-jobs app.ts` in a release job, `build`, `webhooks toml` and
+  a start from source no longer need `NODE_OPTIONS=--import=tsx`; a bundle start is unchanged and still never runs under
+  tsx. New `gadgetServerAlias()` from `@glowplatform/kit/compat/gadget-server/vite`, one line in an App's Vitest config,
+  for tests that import an action file directly. `ActionOptions` is also exported as an `undefined` value, for
+  JavaScript action files that import it as one (Gadget's JavaScript template does), and `AmbientContext` and
+  `AppConnections` are new loose types. Nothing to change to upgrade. No schema change. See the README, "Ported App
+  source setup", for removing a shim.
+- **`glow-kit compare cases <admin dir>` writes compare's cases file from the admin's source**. A
+  static scan with `@babel/parser` (a new runtime dependency: the Kit had no parser that reads TSX) of every read hook
+  and `api.<model>.find*` call, written as cases with their literal options; actions, Shopify calls and hand-offs of
+  `api` as `skipped`; and every call it could not read, with file, line and reason, as `couldNotRead`. Running it again
+  keeps the file's hand-written block as it is. Nothing of the App is run. See the README, "Generate the cases file".
+  No schema change, and an App needs no change to upgrade.
+
 ## 0.18.0 (2026-12-16)
 
 A minor version, because an action's `onSuccess` may now do work it skipped before. There is no schema change. **If an

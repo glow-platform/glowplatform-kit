@@ -13,8 +13,8 @@ export declare const HEALTH_CACHE_DEFAULT_MS = 5000;
 /** Past this age a cached result is not served while refreshing; the request waits for the run. */
 export declare const HEALTH_STALE_LIMIT_MS = 30000;
 /**
- * What a public /health says when the database ping fails. The cause (a host
- * name, a role, a TLS detail) goes to the log only: /health is unauthenticated.
+ * What diagnostic /health says when the database ping fails. The cause (a host
+ * name, a role, a TLS detail) goes to the log only; public health reports db.ok.
  */
 export { DB_UNREACHABLE };
 export interface HealthPayload {
@@ -31,11 +31,18 @@ export interface HealthPayload {
         error?: string;
     };
     env: {
+        ok: boolean;
         missingRequired: string[];
     };
     checks: Record<string, HealthCheckResult>;
     timestamp: string;
 }
+/** Compatibility fields still consumed by public Platform probes. */
+export type PublicHealthPayload = Pick<HealthPayload, "ok" | "app" | "release" | "env" | "checks"> & {
+    db: {
+        ok: boolean;
+    };
+};
 export interface LivezPayload {
     ok: true;
     app: string;

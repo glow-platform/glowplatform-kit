@@ -105,6 +105,8 @@ export interface CopyContext {
      * to stop the page there.
      */
     gadgetRequest?: (kind: "refresh" | "download") => void;
+    /** Whether downloading this URL is a request to the source (ExportSource.servesUrl). Absent: none is. */
+    servesUrl?: (url: string) => boolean;
     /** Failed URL refreshes a page may make before its remaining files are marked failed. Default 2. */
     maxRefreshFailures?: number;
     /** Retries per download answered 429/500/502/503/504. Default 4. */

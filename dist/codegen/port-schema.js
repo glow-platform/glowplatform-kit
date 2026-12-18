@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { convertModels, PortSchemaError } from "./convert.js";
+import { INVENTORY_FORMAT } from "../assess/inventory.js";
 import { emitSchema } from "./emit-schema.js";
-import { loadGadgetModels } from "./gadget.js";
+import { inventoryModelsOf, loadGadgetModels } from "./gadget.js";
 import { buildManifest } from "./manifest.js";
 export function portSchema(files, options) {
     const { models, warnings } = convertModels(files, options);
@@ -42,12 +43,44 @@ export function portSchema(files, options) {
         warnings,
     };
 }
-export function portSchemaFromDir(modelsDir, outDir, options) {
-    const result = portSchema(loadGadgetModels(modelsDir), options);
+export function modelFilesOf(models) {
+    const top = models.filter((m) => m.namespace.length === 0);
+    const unread = top.filter((m) => !m.definition).map((m) => m.name);
+    if (unread.length)
+        throw new PortSchemaError(`the inventory has no definition for ${unread.join(", ")}: the reader could not read ${unread.length === 1 ? "its schema" : "their schemas"} (see the assess report), or the inventory predates definitions (run assess again)`);
+    return top
+        .map((m) => ({ model: m.name, file: m.at?.file ?? m.name, schema: { type: "inventory", ...m.definition } }))
+        .sort((a, b) => a.model.localeCompare(b.model));
+}
+export function portSchemaFromInventory(models, options) {
+    return portSchema(modelFilesOf(models), options);
+}
+function writeResult(result, outDir) {
     fs.mkdirSync(outDir, { recursive: true });
     for (const [name, content] of Object.entries(result.files))
         fs.writeFileSync(path.join(outDir, name), content);
     return result;
+}
+export function portSchemaFromDir(modelsDir, outDir, options) {
+    return writeResult(portSchemaFromInventory(inventoryModelsOf(loadGadgetModels(modelsDir)), options), outDir);
+}
+export function readInventoryModels(file) {
+    let raw;
+    try {
+        raw = JSON.parse(fs.readFileSync(file, "utf8"));
+    }
+    catch (error) {
+        throw new PortSchemaError(`${file}: ${error.message}`);
+    }
+    const inv = raw;
+    if (!inv || typeof inv !== "object" || inv.format !== INVENTORY_FORMAT)
+        throw new PortSchemaError(`${file}: not an inventory this Kit reads (format ${JSON.stringify(inv?.format ?? null)}, expected ${INVENTORY_FORMAT})`);
+    if (!Array.isArray(inv.models))
+        throw new PortSchemaError(`${file}: the inventory has no models list`);
+    return inv.models;
+}
+export function portSchemaFromInventoryFile(inventoryFile, outDir, options) {
+    return writeResult(portSchemaFromInventory(readInventoryModels(inventoryFile), options), outDir);
 }
 export const PORT_SCHEMA_CONFIG = "port-schema.json";
 export function readPortSchemaConfig(file) {

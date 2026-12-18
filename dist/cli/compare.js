@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { localAdapter } from "../adapters/local/index.js";
+import { compareCasesCommand } from "./compare-cases.js";
 import { CasesError, checkCasesFile, readCallOf, RECORD_OF_SHOP } from "../compare/cases.js";
 import { assertReadOnlyLogin, LoginRefused, loginFromGlow, loginFromUrl, openPlatform, platformRead, rpcRequestOf } from "../compare/platform.js";
 import { knownNames, runCompare, scrubMessage, shopFilterOf } from "../compare/run.js";
@@ -9,6 +10,7 @@ import { DEFAULT_SAMPLES, DEFAULT_TIMEOUT_MS, MAX_SAMPLES, MIN_OK_SHARE, MIN_SAM
 import { parseShop } from "../auth/shop.js";
 import { readInstallState } from "../gdpr/state.js";
 import { RPC_PATH } from "../compat/client/wire.js";
+import { takeSourceFlag } from "../source/index.js";
 import { CREDITS_BASIS, estimateCredits, GADGET_MAX_PAGE, gadgetEndpoint, GadgetInternalSource } from "../export/gadget.js";
 import { batchDocument, documentOf, forShop } from "../compare/graphql.js";
 import { gadgetOrigin, makeGuardedFetch } from "../export/guard.js";
@@ -17,7 +19,7 @@ const USAGE = `compare: usage:
                    [--key-stdin] (--platform-app <id> --glow <path to glow.js> | COMPARE_DATABASE_URL in the environment)
                    [--kit-app <id>] [--models a,b] [--cases <cases.ts>] [--permissions <permissions.gadget.ts>]
                    [--shops 5|all] [--exclude-shop <id>[,<id>]] [--max-requests 60] [--page-size 250]
-                   [--report <file.json>] [--details <file.tsv>] [--count-only]
+                   [--report <file.json>] [--details <file.tsv>] [--count-only] [--source gadget]
   glow-kit compare --timing --app <gadget-app> --manifest <manifest.ts> --cases <cases.ts> --timing-shop <shop>.myshopify.com --platform-url https://<app host>
                    [--gadget-env development] [--confirm-env <name>] [--key-stdin] (--platform-app <id> --glow <path> | COMPARE_DATABASE_URL)
                    [--samples ${DEFAULT_SAMPLES}] [--timeout-ms ${DEFAULT_TIMEOUT_MS}] [--max-requests 60] [--kit-app <id>] [--report <file.json>] [--count-only]
@@ -50,6 +52,8 @@ function int(v, name, fallback, min = 1) {
     return Number(v);
 }
 export async function compareCommand(args) {
+    if (args[0] === "cases")
+        return compareCasesCommand(args.slice(1));
     try {
         return await compare(args);
     }
@@ -62,7 +66,11 @@ export async function compareCommand(args) {
         return 1;
     }
 }
-async function compare(args) {
+async function compare(argv) {
+    const picked = takeSourceFlag(argv);
+    if ("error" in picked)
+        throw new Stop(2, picked.error);
+    const args = picked.args;
     const realFetch = globalThis.fetch;
     const flags = new Map();
     const excludes = [];

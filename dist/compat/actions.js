@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { MAX_HANDLER_TIMEOUT_MS } from "../jobs/enqueue.js";
+import { registerGadgetServerResolve } from "../runtime/source-loader.js";
 const SOURCE = /^(?!.*\.(test|spec|d)\.[cm]?[jt]sx?$)(.+)\.[cm]?[jt]sx?$/;
 export function actionSet(entries) {
     const models = new Map();
@@ -68,6 +69,7 @@ export async function actionFiles(base) {
 export async function loadActions(root, dir, map) {
     const entries = new Map();
     if (dir) {
+        registerGadgetServerResolve();
         for (const { rel, file } of await actionFiles(path.resolve(root, dir)))
             entries.set(rel, normalise(await import(pathToFileURL(file).href)));
     }

@@ -107,6 +107,11 @@ export class Inbox {
                     await fence(tx);
                 if (this.#deps.admit && !(await this.#deps.admit(tx, w.topic, w.shopDomain)))
                     return { stored: false, dropped: "uninstalled", inboxId: null };
+                if (w.payloadShopId !== undefined && this.#deps.shopId) {
+                    const known = await this.#deps.shopId(tx, w.shopDomain);
+                    if (known !== null && known !== w.payloadShopId)
+                        return { stored: false, dropped: "shop mismatch", inboxId: null };
+                }
                 const inserted = await tx.query(`insert into kit.webhook_inbox as i
              (webhook_id, event_id, topic, shop_domain, api_version, triggered_at, resource_gid, door, payload, received_at, queued_at, updated_at)
            values ($1, $2, $3, $4, $5, $6, $7::jsonb ->> 'admin_graphql_api_id', $8, $7::jsonb, $9, $9, $9)

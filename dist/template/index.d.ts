@@ -1,3 +1,4 @@
+import { type KitRef } from "../kit-package.js";
 import { type KitTarball } from "./lock.js";
 export type { KitTarball } from "./lock.js";
 /** The App's kind, fixed at creation (glow-platform#753): a Shopify App, or an App without Shopify. */
@@ -42,3 +43,18 @@ export interface PlainAppTemplateOptions {
 export type AppTemplateOptions = ShopifyAppTemplateOptions | PlainAppTemplateOptions;
 /** A deterministic relative-path -> UTF-8 file tree for the caller to commit. */
 export declare function createAppTemplate(options: AppTemplateOptions): Readonly<Record<string, string>>;
+/**
+ * The App's own CI (glow-platform#2264). The release driver waits for a GitHub Actions check on the release
+ * commit and fails a first release as "No CI" without one, so every App ships this. Release branches are
+ * main and dev. There is no test script, so it installs, typechecks and builds: `npm ci` when the template
+ * has a package-lock.json (glow-platform#2292), `npm install` when it has none.
+ *
+ * The private build installs the Kit from Artifact Registry, which needs a read token. The route is
+ * Workload Identity Federation, as the Kit's own publish workflow signs in, but for reading: it is used
+ * only when the Kit has a private registry (the public package installs with nothing), it reads the
+ * provider and a reader service account from repository variables, and it never holds a stored token.
+ * It installs from npm-all (k.registry), not the repository the Kit is published to: the release
+ * build allows only npm-all, and the reader account reads only there (glow-platform#2290).
+ * Exported for `glow-kit port`, which writes the same workflow into a ported App (glow-platform#3275).
+ */
+export declare function ciWorkflow(lockfile: boolean, k: KitRef): string;

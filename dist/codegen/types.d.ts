@@ -56,6 +56,16 @@ export interface GadgetModelSchema {
     };
     [key: string]: unknown;
 }
+/**
+ * One model as `port-schema` takes it from the inventory (`glow-kit.inventory/v1`'s ModelEntry, or the
+ * part of it port-schema reads): any Source's schema front end writes these.
+ */
+export type SchemaModel = Pick<import("../assess/inventory.js").ModelEntry, "name" | "namespace" | "definition"> & {
+    at?: {
+        file: string;
+        line: number;
+    };
+};
 export interface GadgetModelFile {
     /** Gadget model name, the directory name under api/models. */
     model: string;

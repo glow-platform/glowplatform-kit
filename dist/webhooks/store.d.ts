@@ -2,7 +2,7 @@ import type { Database, Queryable } from "../db/database.js";
 import type { Jobs } from "../jobs/jobs.js";
 import type { EnqueueOptions, KitEnqueueConnection } from "../jobs/types.js";
 import type { Logger } from "pino";
-import { type AdmitFn, type IncomingWebhook, type ResolvedHandler, type StoreResult } from "./types.js";
+import { type AdmitFn, type IncomingWebhook, type ResolvedHandler, type ShopIdFn, type StoreResult } from "./types.js";
 /** The job every inbox row is processed by (a Kit handler, never an api action). */
 export declare const WEBHOOK_ACTION = "kit:webhook";
 /** `kit.webhooks`: unordered topics. No queue limit; each job is grouped by Shop domain, and the poll runs at most JOBS_WEBHOOK_SHOP_CONCURRENCY of one Shop's at once. */
@@ -34,6 +34,8 @@ export interface InboxDeps {
     handlerFor(topic: string): ResolvedHandler | undefined;
     /** glow-platform#85: a delivery this refuses is answered 200 and not stored. */
     admit?: AdmitFn | undefined;
+    /** glow-kit#376: the id a delivery's `payloadShopId` is compared with. Absent: no comparison. */
+    shopId?: ShopIdFn | undefined;
     /** For the usage meter's warnings. */
     logger?: Logger | undefined;
     /** How often the counted webhooks are written to `kit.usage_daily` (default USAGE_FLUSH_MS). */

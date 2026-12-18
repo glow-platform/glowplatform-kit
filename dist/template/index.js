@@ -103,7 +103,7 @@ Link. Do not deploy or change production Shopify configuration for local work.
 `,
     });
 }
-function ciWorkflow(lockfile, k) {
+export function ciWorkflow(lockfile, k) {
     const scope = k.name.split("/")[0];
     const head = `name: CI
 

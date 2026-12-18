@@ -12,6 +12,15 @@ export const HEALTH_CACHE_DEFAULT_MS = 5_000;
 export const HEALTH_STALE_LIMIT_MS = 30_000;
 export { DB_UNREACHABLE };
 const DB_ERROR_LOG_INTERVAL_MS = 60_000;
+function envVerdict(missingRequired) {
+    return { ok: missingRequired.length === 0, missingRequired };
+}
+function publicHealth(body) {
+    const checks = { ...body.checks };
+    if (checks.shopifyAuth)
+        checks.shopifyAuth = { ok: checks.shopifyAuth.ok };
+    return { ok: body.ok, app: body.app, release: body.release, db: { ok: body.db.ok }, env: body.env, checks };
+}
 export function healthModule(opts) {
     return {
         name: "health",
@@ -107,7 +116,7 @@ export function healthModule(opts) {
                     kit: { version: KIT_VERSION },
                     adapter: opts.adapterName,
                     db,
-                    env: { missingRequired: missingEnv(kit.env, opts.requiredEnv) },
+                    env: envVerdict(missingEnv(kit.env, opts.requiredEnv)),
                     checks,
                     timestamp: new Date().toISOString(),
                 };
@@ -134,9 +143,18 @@ export function healthModule(opts) {
                 }
                 return refresh();
             };
-            kit.fastify.get("/health", { logLevel: "warn" }, async (_request, reply) => {
+            kit.fastify.get("/health", { logLevel: "warn" }, async (request, reply) => {
+                let diagnostic = false;
+                if (request.headers.authorization) {
+                    try {
+                        diagnostic = (await kit.verifyServiceRequest("tick", request.headers)).ok;
+                    }
+                    catch {
+                        diagnostic = false;
+                    }
+                }
                 const body = await current();
-                return reply.code(body.ok ? 200 : 503).headers(noStore).send(body);
+                return reply.code(body.ok ? 200 : 503).headers(noStore).send(diagnostic ? body : publicHealth(body));
             });
         },
     };

@@ -1,5 +1,5 @@
 import type { Schema } from "../compat/schema.js";
-import { type AdmitFn } from "../webhooks/types.js";
+import { type AdmitFn, type ShopIdFn } from "../webhooks/types.js";
 import type { Queryable } from "../db/database.js";
 import { type InstallState } from "./state.js";
 /**
@@ -15,6 +15,14 @@ import { type InstallState } from "./state.js";
  * reinstalled Shop (row back to installed) is admitted whatever its past.
  */
 export declare function installStateAdmit(schema: Schema): AdmitFn | undefined;
+/**
+ * The Shopify id of a Shop by its domain, for checking a webhook whose body
+ * names its Shop by id (glow-kit#376). Undefined when the App's manifest has no
+ * shopifyShop with a myshopifyDomain, or that model's ids are generated and not
+ * Shopify's: there is nothing to compare with, and a comparison would refuse
+ * every genuine delivery.
+ */
+export declare function shopIdByDomain(schema: Schema): ShopIdFn | undefined;
 /**
  * The run gate for a Shop's background job (kit#66): the Shop's install state
  * by its id, read as the job starts. A job runs only for a Shop whose row reads

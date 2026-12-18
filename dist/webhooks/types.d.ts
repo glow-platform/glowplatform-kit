@@ -24,6 +24,8 @@ export interface IncomingWebhook {
     payload: string;
     /** Hex sha256 of the raw body bytes. The doors pass it; without it the store hashes `payload` as UTF-8. */
     bodySha256?: string;
+    /** The Shop id the signed body names (`payloadShopId`). The doors pass it; the store refuses the delivery when `shopDomain`'s row has another id. */
+    payloadShopId?: string | undefined;
 }
 /** A delivery whose key was already claimed with another body: stored and processed, not counted. Hashes only, never a body. */
 export interface OtherBody {
@@ -60,6 +62,12 @@ export type StoreResult =
     stored: false;
     dropped: "uninstalled";
     inboxId: null;
+}
+/** The body names another Shop's id than the one `shopDomain` has here (glow-kit#376): nothing stored, counted or enqueued. */
+ | {
+    stored: false;
+    dropped: "shop mismatch";
+    inboxId: null;
 };
 /**
  * Whether a delivery of `topic` for `shopDomain` is stored and handled
@@ -67,6 +75,8 @@ export type StoreResult =
  * that reads uninstalled). Runs in the store transaction, and again at the claim.
  */
 export type AdmitFn = (db: Pick<Queryable, "query">, topic: string, shopDomain: string) => Promise<boolean>;
+/** The Shopify id of the Shop with this domain, as digits, or null when the App has no row for it (glow-kit#376). Runs in the store transaction. */
+export type ShopIdFn = (db: Pick<Queryable, "query">, shopDomain: string) => Promise<string | null>;
 /** The monotonic upsert handlers get as `upsert` (see upsert.ts). */
 export type UpsertFn = (model: string, record: Record<string, unknown>, options?: UpsertOptions) => Promise<UpsertResult>;
 export interface UpsertOptions {

@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { Readable, Transform } from "node:stream";
 import { crc32c, crc32cBase64, FileExistsError, fileKey } from "../files/index.js";
-import { isGadgetUrl } from "./gadget.js";
 import { filesDigest, quoteIdent as q } from "./rows.js";
 export const URL_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 export const DEFAULT_URL_TTL_MS = 3 * 60 * 60 * 1000;
@@ -366,7 +365,7 @@ async function download(ctx, getUrl, refreshAfter) {
     for (;;) {
         if (!file)
             throw new DownloadStatusError("the source has no URL for this file");
-        if (isGadgetUrl(file.url))
+        if (ctx.servesUrl?.(file.url))
             gate(ctx, "download");
         const res = await ctx.fetch(file.url, { redirect: "follow" });
         if (res.ok && res.body)

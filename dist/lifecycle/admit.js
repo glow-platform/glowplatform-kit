@@ -24,6 +24,15 @@ export function installStateAdmit(schema) {
         return purged.rows.length === 0;
     };
 }
+export function shopIdByDomain(schema) {
+    const model = schema.model("shopifyShop");
+    const domain = model?.columns.get("myshopifyDomain")?.column;
+    if (!model?.externalId || !domain)
+        return undefined;
+    const id = model.columns.get("id")?.column ?? "id";
+    const rowSql = `select ${q(id)}::text as id from ${q(model.table)} where lower(${q(domain)}) = $1 limit 1`;
+    return async (db, shopDomain) => (await db.query(rowSql, [shopDomain.toLowerCase()])).rows[0]?.id ?? null;
+}
 export function shopJobGate(schema) {
     const model = schema.model("shopifyShop");
     const state = model?.columns.get("state")?.column;

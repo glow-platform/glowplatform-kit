@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { currentAppUrlOf } from "../compat/index.js";
+import { registerGadgetServerResolve } from "../runtime/source-loader.js";
 import { corsHook, preflightHandler } from "./cors.js";
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"];
 const ANY = "ANY";
@@ -69,6 +70,7 @@ export async function routeFiles(root) {
 export async function loadRoutes(app) {
     const modules = new Map();
     if (app.routesDir) {
+        registerGadgetServerResolve();
         for (const { rel, file } of await routeFiles(path.resolve(app.root, app.routesDir)))
             modules.set(rel, () => import(pathToFileURL(file).href));
     }

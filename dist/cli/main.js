@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import pino from "pino";
-import { checkTypes, DEFAULT_SKIP, diffSnapshots, fillFromDonor, introspectApp, loadGadgetModels, PORT_SCHEMA_CONFIG, portSchema, portSchemaFromDir, PortSchemaError, readPortSchemaConfig } from "../codegen/index.js";
+import { checkTypes, DEFAULT_SKIP, diffSnapshots, fillFromDonor, introspectApp, loadGadgetModels, PORT_SCHEMA_CONFIG, portSchema, portSchemaFromDir, portSchemaFromInventoryFile, PortSchemaError, readPortSchemaConfig } from "../codegen/index.js";
 import { checkPortability, formatViolations } from "../portability/index.js";
 import { createDatabase, oneOffEnv } from "../db/database.js";
 import { Jobs } from "../jobs/jobs.js";
@@ -13,6 +13,7 @@ import { replayWebhook, replayWebhooks, BULK_REPLAY_LIMIT, BULK_REPLAY_MAX } fro
 import { formatStrayFiles, listStrayFiles } from "../gdpr/strays.js";
 import { formatSweep, sweepOrphanFiles, SWEEP_MIN_AGE_DEFAULT_MS, SWEEP_MIN_AGE_FLOOR_MS } from "../compat/file-sweep.js";
 import { Schema } from "../compat/schema.js";
+import { checkPermissionFiles } from "../compat/grant-filters.js";
 import { appModulePath, loadAppModule, pickAdapter } from "../runtime/start.js";
 import { serve } from "../runtime/serve.js";
 import { buildCommand } from "./build.js";
@@ -22,9 +23,12 @@ import { exportCommand } from "./export.js";
 import { checkLinksCommand } from "./export-check-links.js";
 import { renumberSqlCommand } from "./export-renumber-sql.js";
 import { handoverCommand } from "./handover.js";
+import { assessCommand } from "./assess.js";
+import { portCommand } from "./port.js";
 import { compareCommand } from "./compare.js";
 import { redeliverCommand } from "./redeliver.js";
 import { jobsCommand } from "./jobs.js";
+import { takeSourceFlag } from "../source/index.js";
 import { runSeed, SeedRefusedError, seedTarget } from "../seed/run.js";
 const USAGE = `usage:
   glow-kit start [app-module]        start the App (GLOW_ADAPTER=local|gcp, PORT, DATABASE_URL, GLOW_RELEASE, JOBS_MODE)
@@ -72,10 +76,23 @@ const USAGE = `usage:
                                      least --min-age-hours ago (default 24, at least 1). Dry run by default: lists and changes nothing.
                                      --apply records the shares it found in kit.file_refs, then deletes each one under its key's lock,
                                      keeping any a row names by then. Tab-separated: key, model, size, updated, outcome
+  glow-kit assess <path> [--out <dir>] [--json]
+                                     read-only: read a Gadget App's repository (no network, no account, no code run, no env file
+                                     opened) and write <dir>/inventory.json, the Source-neutral inventory, and <dir>/report.md
+                                     (default <path>/.glow-kit/assess): what moves by script, what needs an agent (file:line), what
+                                     works differently on the Kit, what it does not support, the traps, the steps a person is asked for, a verdict and a size. Prints the
+                                     report (--json: structured). Exit 0 it moves, 4 the Kit has no answer for something, 2 usage
+                                     (README, "Assess an App before a move")
+  glow-kit port <path> [--app <id>] [--types <snapshot>] [--client-id <id>] [--pubsub-topic <topic>] [--platform-id <id>]
+                [--dev-client-id <id>] [--dev-url <url>] [--dev-pubsub-topic <topic>] [--dry-run]
+                                     make the edits a move from Gadget has one right answer for (app.ts, package.json, tsconfig,
+                                     the Shopify configs, imports, CI) and write PORTING.md, a checkbox with file:line for the rest.
+                                     No network, no code run; a second run changes nothing (README, "Port an App")
   glow-kit check-portability [dir]   check App code against the portability rules (default: .)
   glow-kit introspect-types <models-dir> --app <id> --out <file> [--include-inputs]   read-only: snapshot field and optional filter/sort types from the App's DEVELOPMENT Gadget env (key in GADGET_API_KEY)
   glow-kit check-types <models-dir> --app <id> --types <snapshot.json> [--live]   diff emitted columns vs the snapshot; --live also re-introspects the dev env (GADGET_API_KEY)
   glow-kit port-schema <models-dir> --app <id> --types <snapshot.json> --out <dir> [--skip <model>,...] [--nullable-required] [--no-foreign-keys] [--allow-unsupported] [--config <port-schema.json>]
+  glow-kit port-schema --inventory <inventory.json> --app <id> --types <snapshot.json> --out <dir> [the same options] [--source gadget]
                                      convert an App's Gadget models (api/models) to a Drizzle schema, manifest and report
   glow-kit export --app <gadget-app> --manifest <manifest.ts> [--key-stdin] [--kit-app <id>] [--models a,b] [--files app|local:<dir>|none]
                   [--orphans fail|skip] [--count-only] [--max-rows 150000] [--max-requests 1000] [--page-size 250] [--report <file.json>]
@@ -95,6 +112,7 @@ const USAGE = `usage:
                                      read-only: put the same reads to the Gadget environment (public API, as the key) and to the Platform
                                      (the Kit's compat engine on a read-only login) and diff the answers field by field, values never
                                      shown; exit 0 same or explained, 4 unexplained differences, 3 refused (README, "Compare with Gadget")
+  glow-kit compare cases <admin dir> [--out <file.ts>]   write compare's cases file from the admin's source, keeping its hand-written block
   glow-kit handover-tokens --app <gadget-app> [--kit-app <id>] [--gadget-env development] [--shop <domain>[,<domain>]] [--i-have-repointed]
                   [--max-requests 20] [--key-stdin] [--report <file.json>]
                                      for each Shop installed in the Gadget App: read its Shopify token set from the Internal API, import it
@@ -140,12 +158,15 @@ export async function main(argv) {
         case "files":
             return filesCommand(argv.slice(1));
         case "check-portability": {
+            const warnings = await checkPermissionFiles(arg ?? ".");
+            for (const warning of warnings)
+                process.stderr.write(`WARNING: ${warning}\n`);
             const violations = await checkPortability(arg ?? ".");
             if (violations.length) {
                 process.stderr.write(formatViolations(violations) + "\n");
                 return 1;
             }
-            process.stdout.write(`check-portability: ${arg ?? "."} is clean\n`);
+            process.stdout.write(`check-portability: ${arg ?? "."} ${warnings.length ? `passes portability rules; ${warnings.length} grant filter warning(s)` : "is clean"}\n`);
             return 0;
         }
         case "port-schema":
@@ -164,6 +185,10 @@ export async function main(argv) {
             return compareCommand(argv.slice(1));
         case "handover-tokens":
             return handoverCommand(argv.slice(1));
+        case "assess":
+            return assessCommand(argv.slice(1));
+        case "port":
+            return portCommand(argv.slice(1));
         case undefined:
         case "-h":
         case "--help":
@@ -520,7 +545,13 @@ async function introspectCommand(args) {
         return 1;
     }
 }
-function portSchemaCommand(args) {
+function portSchemaCommand(argv) {
+    const picked = takeSourceFlag(argv);
+    if ("error" in picked) {
+        process.stderr.write(`port-schema: ${picked.error}\n${USAGE}\n`);
+        return 2;
+    }
+    const args = picked.args;
     const flags = new Map();
     const bools = new Set();
     const positional = [];
@@ -528,7 +559,7 @@ function portSchemaCommand(args) {
         const a = args[i];
         if (a === "--nullable-required" || a === "--no-foreign-keys" || a === "--allow-unsupported")
             bools.add(a);
-        else if (a === "--app" || a === "--out" || a === "--skip" || a === "--types" || a === "--config")
+        else if (a === "--app" || a === "--out" || a === "--skip" || a === "--types" || a === "--config" || a === "--inventory")
             flags.set(a, args[++i] ?? "");
         else if (a.startsWith("--")) {
             process.stderr.write(`port-schema: unknown option ${a}\n${USAGE}\n`);
@@ -538,9 +569,14 @@ function portSchemaCommand(args) {
             positional.push(a);
     }
     const [modelsDir] = positional;
+    const inventoryFile = flags.get("--inventory");
     const app = flags.get("--app");
     const out = flags.get("--out");
-    if (!modelsDir || !app || !out) {
+    if (inventoryFile !== undefined && modelsDir) {
+        process.stderr.write(`port-schema: give <models-dir> or --inventory, not both\n${USAGE}\n`);
+        return 2;
+    }
+    if (!(modelsDir || inventoryFile) || !app || !out) {
         process.stderr.write(`port-schema: needs <models-dir>, --app and --out\n${USAGE}\n`);
         return 2;
     }
@@ -554,7 +590,7 @@ function portSchemaCommand(args) {
         const config = fs.existsSync(configFile) ? readPortSchemaConfig(configFile) : {};
         if (fs.existsSync(configFile))
             process.stdout.write(`port-schema: overrides from ${configFile}\n`);
-        const result = portSchemaFromDir(modelsDir, out, {
+        const options = {
             app,
             types,
             ...config,
@@ -562,7 +598,8 @@ function portSchemaCommand(args) {
             requiredAsNotNull: !bools.has("--nullable-required"),
             foreignKeys: !bools.has("--no-foreign-keys"),
             allowUnsupported: bools.has("--allow-unsupported"),
-        });
+        };
+        const result = inventoryFile ? portSchemaFromInventoryFile(inventoryFile, out, options) : portSchemaFromDir(modelsDir, out, options);
         for (const w of result.warnings)
             process.stderr.write(`port-schema: warning [${w.code}] ${w.message}\n`);
         process.stdout.write(`port-schema: ${result.models.length} models -> ${out} (schema.ts, manifest.ts, report.json, drizzle.config.ts)\n`);

@@ -6,3 +6,4 @@ export { assertReaderMethod, assertReadOnlyDocument, assertReadOnlyRequest, deve
 export { ensureExportSchema, EXPORT_SCHEMA_SQL, FILE_STATUSES, CONFLICT_REASONS } from "./schema.js";
 export { planModel, columnValue, dottedState, ExportPlanError } from "./rows.js";
 export { sourceIdentity, urlExpiry, sourceCrc32c, Crc32cStream, DEFAULT_URL_TTL_MS, URL_REFRESH_MARGIN_MS, retryWaitMs } from "./files.js";
+export { NO_COST_BASIS } from "./types.js";

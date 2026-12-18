@@ -1,6 +1,6 @@
 import type { KitModule } from "../app/types.js";
 import { type ProcessorCompat } from "./process.js";
-import { type AdmitFn, type ResolvedHandler, type WebhooksOptions } from "./types.js";
+import { type AdmitFn, type ResolvedHandler, type ShopIdFn, type WebhooksOptions } from "./types.js";
 import { HTTPS_PATH, PUBSUB_PATH } from "./paths.js";
 export { HTTPS_PATH, PUBSUB_PATH };
 /** Fixed answers. Nothing else is ever sent by a door. */
@@ -35,5 +35,7 @@ export interface WebhooksModuleOptions {
     mountDoors: boolean;
     /** glow-platform#85's gate: a delivery it refuses is not stored (door) or not handled (claim). */
     admit?: AdmitFn | undefined;
+    /** glow-kit#376: a delivery whose body names another Shop's id is quarantined, not stored. */
+    shopId?: ShopIdFn | undefined;
 }
 export declare function webhooksModule(opts: WebhooksModuleOptions): KitModule;

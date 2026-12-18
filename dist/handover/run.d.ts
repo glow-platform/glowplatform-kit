@@ -1,16 +1,7 @@
 import { type ShopifyAuth } from "../auth/index.js";
 import type { Database } from "../db/database.js";
-import type { GadgetInternalSource } from "../export/gadget.js";
+import type { TokenReader } from "../source/types.js";
 import { type HandoverState } from "./schema.js";
-/** The Gadget model and the only fields read from it. */
-export declare const SHOP_MODEL = "shopifyShop";
-/** Without a token: how Shops are found. */
-export declare const SHOP_LIST_SELECT: readonly ["id", "myshopifyDomain", "state"];
-/**
- * The domain, the install state and the token fields, nothing else. The state is read again with the tokens
- * (glow-platform#168, item 5): a Shop that uninstalled between the listing and this read is not imported.
- */
-export declare const TOKEN_SELECT: readonly ["myshopifyDomain", "state", "accessToken", "refreshToken", "accessTokenExpiresAt", "refreshTokenExpiresAt"];
 export declare const DEFAULT_MAX_REQUESTS = 20;
 export declare const DEFAULT_TOKEN_BATCH = 25;
 /** Refreshes after the import: the second is the one that retires Gadget's token. */
@@ -41,13 +32,14 @@ export interface HandoverReport {
     /** Every Shop is verified (this run or an earlier one). */
     complete: boolean;
 }
-export interface HandoverOptions {
+export interface TokenHandoverOptions {
     /** The Kit App's id: part of the state table's key. */
     app: string;
     /** Which Gadget environment is read (only recorded here; the source reads it). */
     environment: string;
     auth: ShopifyAuth;
-    source: Pick<GadgetInternalSource, "listPage" | "requests" | "label">;
+    /** The Source's token reader (Gadget's: `GadgetTokenReader`). */
+    tokens: TokenReader;
     db: Pick<Database, "query" | "transaction">;
     /** Only these Shops (myshopify domains). Default: every Shop that reads as installed. */
     shops?: string[];
@@ -99,5 +91,5 @@ export declare class StateStore {
         message?: string;
     }): Promise<void>;
 }
-export declare function runHandover(o: HandoverOptions): Promise<HandoverReport>;
+export declare function runTokenHandover(o: TokenHandoverOptions): Promise<HandoverReport>;
 export {};

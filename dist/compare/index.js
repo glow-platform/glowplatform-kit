@@ -5,3 +5,5 @@ export { classify, loadLedger, rowLedger, verifyLedger, BUCKETS, EXPLAINED, UNEX
 export { checkCasesFile, readCallOf, RECORD_OF_SHOP, READ_METHODS, HOOK_ONLY_OPTIONS, CasesError } from "./cases.js";
 export { assertReadOnlyLogin, loginFromGlow, loginFromUrl, openPlatform, platformRead, rpcRequestOf, urlOfShellAnswer, withReadOnlyOption, withoutOptions, glowEnv, scrubLine, LoginRefused } from "./platform.js";
 export { runTiming, median, percentile, summarise, minOk, SessionTokenMinter, platformSampler, platformOrigin, scrubSecrets, TimingStopped, MIN_OK_SHARE, DEFAULT_SAMPLES } from "./timing.js";
+export { scanAdmin, READ_HOOKS, ACTION_HOOKS, REASONS } from "./scan.js";
+export { renderCasesFile, readHandBlock, printLiteral, CasesFileError, HAND_BEGIN, HAND_END, GENERATED_MARK } from "./cases-file.js";

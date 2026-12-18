@@ -50,7 +50,24 @@ export interface ExportSource {
      * retries included, and throws to stop. Unset (undefined) after the run.
      */
     setRequestGate?(gate: (() => void) | undefined): void;
+    /**
+     * True when downloading this file URL is itself a request to the source (Gadget serves some files from its
+     * own hosts), so it counts against the run's request limit and in the report's `_fileDownloads`. Unset: no
+     * download is a request to the source. The engine asks the source rather than knowing its hosts
+     * (glow-platform#3274).
+     */
+    servesUrl?(url: string): boolean;
+    /**
+     * What this many requests and DB reads are estimated to cost on the source, and on what basis, for the
+     * report's `gadget` block. Unset: nothing is estimated (0, with a basis that says so).
+     */
+    estimateCost?(requests: number, dbReads: number): {
+        estimatedCredits: number;
+        basis: string;
+    };
 }
+/** The report's basis when the source estimates no cost. */
+export declare const NO_COST_BASIS = "the source estimates no cost";
 /** What one model's run did. */
 export interface ModelReport {
     model: string;

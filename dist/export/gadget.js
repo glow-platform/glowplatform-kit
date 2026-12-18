@@ -80,6 +80,13 @@ export class GadgetInternalSource {
     requests() {
         return { ...this.#requests };
     }
+    maxPage = GADGET_MAX_PAGE;
+    servesUrl(url) {
+        return isGadgetUrl(url);
+    }
+    estimateCost(requests, dbReads) {
+        return { estimatedCredits: estimateCredits(requests, dbReads), basis: CREDITS_BASIS };
+    }
     setRequestGate(gate) {
         this.#gate = gate;
     }

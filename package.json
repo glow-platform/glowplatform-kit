@@ -1,6 +1,6 @@
 {
   "name": "@glowplatform/kit",
-  "version": "0.18.0",
+  "version": "0.19.1",
   "description": "Glow Kit: the host-agnostic, Gadget-compatible App runtime for Glow Platform",
   "private": false,
   "type": "module",
@@ -58,6 +58,10 @@
       "types": "./dist/compat/gadget-server/index.d.ts",
       "import": "./dist/compat/gadget-server/index.js"
     },
+    "./compat/gadget-server/vite": {
+      "types": "./dist/compat/gadget-server/vite.d.ts",
+      "import": "./dist/compat/gadget-server/vite.js"
+    },
     "./tenancy": {
       "types": "./dist/tenancy/index.d.ts",
       "import": "./dist/tenancy/index.js"
@@ -90,6 +94,10 @@
       "types": "./dist/billing/index.d.ts",
       "import": "./dist/billing/index.js"
     },
+    "./assess": {
+      "types": "./dist/assess/index.d.ts",
+      "import": "./dist/assess/index.js"
+    },
     "./runtime": {
       "types": "./dist/runtime/bundle.d.ts",
       "import": "./dist/runtime/bundle.js"
@@ -97,6 +105,10 @@
     "./handover": {
       "types": "./dist/handover/index.d.ts",
       "import": "./dist/handover/index.js"
+    },
+    "./source": {
+      "types": "./dist/source/index.d.ts",
+      "import": "./dist/source/index.js"
     },
     "./export": {
       "types": "./dist/export/index.d.ts",
@@ -130,6 +142,7 @@
   "files": [
     "tsconfig.compat.json",
     "dist",
+    "docs/porting-playbook.md",
     "README.md"
   ],
   "scripts": {
@@ -145,6 +158,7 @@
     "template-lock": "node scripts/template-lock/derive.ts"
   },
   "dependencies": {
+    "@babel/parser": "8.1.8",
     "@fastify/static": "^10.1.11",
     "@shopify/shopify-api": "15.1.1",
     "@types/pg": "^8.23.1",

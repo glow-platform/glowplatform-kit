@@ -1,6 +1,5 @@
 import { Grants } from "../compat/permissions.js";
 import { readInstallState } from "../gdpr/state.js";
-import { GADGET_MAX_PAGE } from "../export/gadget.js";
 import { INTERNAL } from "../tenancy/index.js";
 import { readCallOf, RECORD_OF_SHOP } from "./cases.js";
 import { BUCKETS, classify, EXPLAINED, loadLedger, rowLedger, UNEXPLAINED, verifyLedger } from "./classify.js";
@@ -139,7 +138,7 @@ function failCase(r, code, reason) {
 }
 export async function runCompare(o) {
     const { manifest, source, platform } = o;
-    const pageSize = o.pageSize ?? GADGET_MAX_PAGE;
+    const pageSize = o.pageSize ?? source.maxPage;
     const say = o.onProgress ?? (() => { });
     const hash = o.hash ?? makeHasher();
     const results = [];

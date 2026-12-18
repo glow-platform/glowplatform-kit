@@ -39,6 +39,8 @@ async function run(argv) {
         if (choice.reason)
             process.stderr.write(`glow-kit: not using the bundle: ${choice.reason}; starting from source\n`);
     }
+    const { loadTsxForSource } = await import("../runtime/source-loader.js");
+    await loadTsxForSource(process.cwd(), withoutTsx(process.execArgv, process.env).loaded);
     const { main } = await import("./main.js");
     return main(argv);
 }

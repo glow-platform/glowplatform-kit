@@ -58,19 +58,46 @@ export const PAYLOAD_SHOP_FIELD = Object.freeze({
     "app/uninstalled": "myshopify_domain",
     "shop/update": "myshopify_domain",
 });
+export const PAYLOAD_SHOP_ID_PATH = Object.freeze({
+    "app/scopes_update": "shop_id",
+    "app_purchases_one_time/update": "app_purchase_one_time.admin_graphql_api_shop_id",
+    "app_subscriptions/approaching_capped_amount": "app_subscription.admin_graphql_api_shop_id",
+    "app_subscriptions/update": "app_subscription.admin_graphql_api_shop_id",
+    "delivery_promise_settings/update": "shop_id",
+    "fulfillment_events/create": "shop_id",
+    "fulfillment_events/delete": "shop_id",
+    "metafield_definitions/create": "shop_id",
+    "metafield_definitions/update": "shop_id",
+    "product_feeds/full_sync": "productFeed.shop_id",
+    "product_feeds/full_sync_finish": "productFeed.shop_id",
+    "product_feeds/incremental_sync": "productFeed.shop_id",
+});
 export function payloadShop(topic, body) {
-    const field = PAYLOAD_SHOP_FIELD[topic];
-    if (!field)
+    const named = payloadValue(PAYLOAD_SHOP_FIELD[topic], body);
+    return typeof named === "string" && named.trim() ? named.trim().toLowerCase() : undefined;
+}
+export function payloadShopId(topic, body) {
+    const named = payloadValue(PAYLOAD_SHOP_ID_PATH[topic], body);
+    if (typeof named === "number")
+        return Number.isSafeInteger(named) && named > 0 ? String(named) : undefined;
+    return typeof named === "string" ? /^gid:\/\/shopify\/Shop\/([1-9]\d*)$/.exec(named)?.[1] : undefined;
+}
+function payloadValue(path, body) {
+    if (!path)
         return undefined;
-    let parsed;
+    let value;
     try {
-        parsed = JSON.parse(body.toString("utf8"));
+        value = JSON.parse(body.toString("utf8"));
     }
     catch {
         return undefined;
     }
-    const named = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed[field] : undefined;
-    return typeof named === "string" && named.trim() ? named.trim().toLowerCase() : undefined;
+    for (const key of path.split(".")) {
+        if (!value || typeof value !== "object" || Array.isArray(value))
+            return undefined;
+        value = value[key];
+    }
+    return value;
 }
 export function webhookSecrets(env) {
     const all = [env.SHOPIFY_API_SECRET ?? "", ...(env.SHOPIFY_API_SECRET_PREVIOUS ?? "").split(",")].map((s) => s.trim()).filter(Boolean);
