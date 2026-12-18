@@ -4,6 +4,18 @@ Versions before 0.8.3 are described in their commit messages; this file starts a
 
 ## Unreleased
 
+## 0.20.0 (2026-12-18)
+
+A minor version, because public `/health` returns less to an unauthenticated caller: `env` is `{ ok }` only. There is
+no schema change.
+
+- **The public `/health` no longer names missing env**. Its `env` is `{ ok }` only;
+  `env.missingRequired` stays in the full body that authenticated service credentials get, and the App now logs the
+  names once at start (`warn`: `/health: required env is missing`, with `missingRequired`). The Platform's readers
+  (the release gate, the release watch, the webhooks example's deploy) read `env.ok` first, so this comes out only in
+  a minor version, after they have landed. A probe of your own that read the names from the public body must read
+  `env.ok`, or the App's logs, instead.
+
 ## 0.19.1 (2026-12-18)
 
 A patch version: one additive field, nothing removed or changed, and no schema change.

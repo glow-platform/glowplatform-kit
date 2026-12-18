@@ -38,8 +38,12 @@ export interface HealthPayload {
     timestamp: string;
 }
 /** Compatibility fields still consumed by public Platform probes. */
-export type PublicHealthPayload = Pick<HealthPayload, "ok" | "app" | "release" | "env" | "checks"> & {
+export type PublicHealthPayload = Pick<HealthPayload, "ok" | "app" | "release" | "checks"> & {
     db: {
+        ok: boolean;
+    };
+    /** The name-free verdict only: which env is missing is diagnostic (glow-platform#3312). */
+    env: {
         ok: boolean;
     };
 };

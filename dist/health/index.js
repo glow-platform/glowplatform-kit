@@ -19,7 +19,7 @@ function publicHealth(body) {
     const checks = { ...body.checks };
     if (checks.shopifyAuth)
         checks.shopifyAuth = { ok: checks.shopifyAuth.ok };
-    return { ok: body.ok, app: body.app, release: body.release, db: { ok: body.db.ok }, env: body.env, checks };
+    return { ok: body.ok, app: body.app, release: body.release, db: { ok: body.db.ok }, env: { ok: body.env.ok }, checks };
 }
 export function healthModule(opts) {
     return {
@@ -27,6 +27,9 @@ export function healthModule(opts) {
         register(kit) {
             for (const [name, check] of Object.entries(kit.app.healthChecks ?? {}))
                 kit.health.register(name, check);
+            const missingAtStart = missingEnv(kit.env, opts.requiredEnv);
+            if (missingAtStart.length)
+                kit.logger.warn({ missingRequired: missingAtStart }, "/health: required env is missing");
             const noStore = { "cache-control": "no-store" };
             const shouldLog = logLimiter(DB_ERROR_LOG_INTERVAL_MS);
             const logDbError = (error) => {
