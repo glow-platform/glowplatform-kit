@@ -3,6 +3,7 @@ const kitPkg = createRequire(import.meta.url)("../../package.json");
 export function isGadgetPackage(name, spec) {
     return name.startsWith("@gadget-client/") || name.startsWith("@gadgetinc/") || name === "gadget-server" || name === "ggt" || /^link:\.gadget\//.test(spec);
 }
+const TSX_IMPORT = /--import[= ]['"]?tsx\b/;
 const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 export function rewritePackageJson(text, kit, usesKitReact) {
     const pkg = JSON.parse(text);
@@ -65,6 +66,16 @@ export function rewritePackageJson(text, kit, usesKitReact) {
     if (!scripts.typecheck) {
         scripts.typecheck = "tsc --noEmit";
         changes.push("`typecheck` script (`tsc --noEmit`), which CI runs");
+    }
+    const test = scripts.test;
+    if (typeof test === "string" && test.trim() && !TSX_IMPORT.test(test)) {
+        if (/NODE_OPTIONS/.test(test)) {
+            todos.push({ file: "package.json", line: 0, code: "port-package", title: "The test script sets NODE_OPTIONS", detail: `\`${test}\`: add \`--import=tsx\` to its NODE_OPTIONS, or tests that import gadget-server fail with "does not provide an export named"` });
+        }
+        else {
+            scripts.test = `NODE_OPTIONS=--import=tsx ${test}`;
+            changes.push("`test` script runs with `NODE_OPTIONS=--import=tsx`, as the Kit loads the App");
+        }
     }
     if (out.scripts !== undefined || Object.keys(scripts).length)
         out.scripts = scripts;

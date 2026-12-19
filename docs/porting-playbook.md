@@ -474,7 +474,7 @@ empty database, and the App's tests pass on that database.
 ### `port-shopify-config`
 
 **Find it.** `PORTING.md` names the flags the port was not given:
-`--pubsub-topic`, `--platform-id`, `--dev-client-id`, `--dev-url`,
+`--pubsub-topic`, `--platform-id`, `--dev-client-id`, `--dev-name`, `--dev-url`,
 `--dev-pubsub-topic`.
 
 **On Gadget.** One Shopify app config, sometimes a second for Gadget's
@@ -489,19 +489,47 @@ one.
 what the first run lacked and changes nothing else.
 
 ```sh
-npx glow-kit port . --pubsub-topic <topic> --dev-client-id <id> --dev-url https://<dev app address> --dev-pubsub-topic <topic>
+npx glow-kit port . --pubsub-topic <topic> --dev-client-id <id> --dev-name "<dev app's name>" --dev-url https://<dev app address> --dev-pubsub-topic <topic>
 ```
 
-The dev config belongs to a **new** Shopify dev app, made for the Platform.
-Do not reuse the dev app Gadget's environment used. A person links it
-(`shopify app config link`) and deploys it (`shopify app deploy --config dev`).
+The dev config belongs to the Shopify app the Platform gave the dev App: a
+**new** dev app made for it, or, on a Move where the Client agreed, the Source's
+own development app, so the token handover can be rehearsed. Use the one the
+Platform names, and no other. Give its own name with `--dev-name` (a shared app
+keeps the name it has). A person links it (`shopify app config link`) and
+deploys it (`shopify app deploy --config dev`).
 If Shopify refuses the deploy because a topic needs protected customer data,
 the person requests that access for the new app; do not drop the topic.
 Keep the API version the App runs on Gadget unless a person decides to move it.
 
+**Then app.ts.** The port writes the topics into `app.ts` only while `app.ts`
+is still its own output. By the time the topics exist, the App's author has
+edited `app.ts`, so the port keeps it and the configs now name a delivery that
+`app.ts` does not declare: `glow-kit webhooks toml --check` fails with "no
+delivery for the production environment". The port prints the block to add,
+and `PORTING.md` carries it as "Declare the webhook delivery in app.ts". Paste
+it into the `webhooks` block of `defineApp`:
+
+```ts
+webhooks: {
+  // ...
+  delivery: {
+    dev: { pubsubTopic: "<dev topic>" },
+    production: { pubsubTopic: "<production topic>" },
+  },
+},
+```
+
+**Then the App's tests.** Declaring a Pub/Sub delivery mounts only the Pub/Sub
+door, so a test that posted a webhook to the HTTPS door now gets no door. The
+Pub/Sub door also needs `KIT_SERVICE_SECRET` to start; `startTestApp` supplies a
+test one. Deliver test webhooks with `app.deliverWebhook({ topic, shop, body })`
+from `@glowplatform/kit/testing`, which uses whichever door the App mounts,
+instead of building a request for one door by hand.
+
 **Verify.** `glow-kit webhooks toml --env dev --check app.ts` and
-`--env production --check` both pass, and neither config names Gadget except
-where a person chose to keep it until cutover.
+`--env production --check` both pass, `npm test` passes, and neither config
+names Gadget except where a person chose to keep it until cutover.
 
 ### `port-webhook-handlers`
 
@@ -598,35 +626,24 @@ Shop's look-alike data beside it, and check only the right rows went.
 
 ### `port-ci`
 
-**Find it.** `.github/workflows/kit-ci.yml` exists without the App's tests.
+**Find it.** `PORTING.md` says the App has no tests for CI to run:
+package.json has no `test` script.
 
 **On Gadget.** CI often ran `ggt push` and `ggt deploy`. The port removed those
 workflows.
 
-**On the Kit.** The port writes `kit-ci.yml`: install, typecheck,
-`check-portability`, `check-types`, the build and the config check. It cannot
-know how the App's tests need a database.
+**On the Kit.** The port writes `kit-ci.yml`: install, typecheck, the build,
+the config check and `npm test --if-present`, with Postgres as a service at
+`KIT_TEST_DATABASE_URL`. It passes on the port's own pull request,
+before `provision`: a missing `package-lock.json` fails first with how to make
+one ([`port-lockfile`](#port-lockfile)), and the config check runs with
+`--if-delivered`, so an environment whose Pub/Sub topic `provision` has not made
+yet is skipped with a notice until `app.ts` names it. An existing `test` script
+gains `NODE_OPTIONS=--import=tsx`: without it a test that loads a route fails
+with "gadget-server does not provide an export named 'RouteHandler'".
 
-**Fix.** Add the test job, with Postgres as a service:
-
-```yaml
-  test:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18
-        env: { POSTGRES_PASSWORD: postgres }
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
-    env:
-      KIT_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - run: npm ci
-      - run: npm test
-```
+**Fix.** Add the App's tests and a `test` script that runs them. A test that
+needs more than Postgres (another service) adds it to the job.
 
 CI holds no secrets: tests never reach Shopify, Gadget or a mail service. If
 branch protection named Gadget's old job as the required check, a person

@@ -5,16 +5,25 @@ export const REACT_VERSION_ATTRIBUTE = "data-glow-react";
 export const MOUNT_CHECK_TIMEOUT_MS = 20_000;
 export const DEFAULT_ROOT_SELECTOR = "#root";
 export const DEFAULT_SETTLE_MS = 1_000;
+export const PAGE_GLOBAL = "__glowMount";
 let warnedAutoMode = false;
+function fromPage(meta, key) {
+    const tag = document.querySelector(`meta[name="${meta}"]`)?.getAttribute("content");
+    if (typeof tag === "string")
+        return tag;
+    const recorded = globalThis[PAGE_GLOBAL];
+    const value = recorded && typeof recorded === "object" ? recorded[key] : undefined;
+    return typeof value === "string" ? value : undefined;
+}
 function releaseFromPage() {
-    return document.querySelector('meta[name="glow-release"]')?.getAttribute("content") ?? "unknown";
+    return fromPage("glow-release", "release") ?? "unknown";
 }
 export function markMounted(release) {
     const html = document.documentElement;
     if (document.querySelector(`[${MOUNT_FAILED_ATTRIBUTE}]`))
         return null;
     const value = release ?? releaseFromPage();
-    const signal = document.querySelector('meta[name="glow-mount-signal"]')?.getAttribute("content");
+    const signal = fromPage("glow-mount-signal", "signal");
     if (signal === "auto" && !warnedAutoMode) {
         warnedAutoMode = true;
         console.warn('glow: markMounted() was called but this admin is served with mountSignal "auto", so the Kit\'s watcher will ' +

@@ -9,6 +9,7 @@ import { migrateJobs } from "../jobs/migrate.js";
 import { isPlatformAppId, isPlatformAppTopic, platformTopicShape, resolveWebhooks, SHOPIFY_CONFIG_ENVS } from "../webhooks/declare.js";
 import { foreignConfigTopics, generateShopifyConfig, SHOPIFY_CONFIG_FILES } from "../webhooks/generate.js";
 import { configPubsubTopics, unifiedDiff } from "../webhooks/toml.js";
+import { deliveryFor } from "../webhooks/registry.js";
 import { replayWebhook, replayWebhooks, BULK_REPLAY_LIMIT, BULK_REPLAY_MAX } from "../webhooks/replay.js";
 import { formatStrayFiles, listStrayFiles } from "../gdpr/strays.js";
 import { formatSweep, sweepOrphanFiles, SWEEP_MIN_AGE_DEFAULT_MS, SWEEP_MIN_AGE_FLOOR_MS } from "../compat/file-sweep.js";
@@ -55,13 +56,14 @@ const USAGE = `usage:
                                      in [since, until) (until default now), lowest id first, at most --limit (default ${BULK_REPLAY_LIMIT},
                                      at most ${BULK_REPLAY_MAX}) a run; --dry-run prints the count and the ids and changes nothing.
                                      --app must be the App module's id (and the a_<id> database's)
-  glow-kit webhooks toml --env <production|dev|preview> [--write|--check [--platform-id <id>]] [--file <path>] [app-module]
+  glow-kit webhooks toml --env <production|dev|preview> [--write|--check [--platform-id <id>] [--if-delivered]] [--file <path>] [app-module]
                                      the webhook subscriptions of the App's Shopify config, generated from defineApp({ webhooks }):
                                      prints the file; --write rewrites it; --check exits 1 with a diff when it is out of date
                                      (file default: shopify.app.toml, shopify.app.dev.toml, shopify.app.preview.toml in the App root).
                                      --check --platform-id <id> also exits 1 when the file or the declaration names a Pub/Sub topic
                                      that is not <id>-shopify-<suffix>, the App's Platform id in that environment (one copied from
-                                     another App)
+                                     another App). --check --if-delivered passes, with a notice, when the declaration gives that
+                                     environment no delivery yet (an App before provision makes its Pub/Sub topic)
   glow-kit gdpr redeliver --payload <raw.json> --id <Gadget-id> --topic <shop/redact|customers/redact> --shop <domain> --api-version <version>
                   (--https <https://App/_kit/webhooks/https> | --pubsub <projects/PROJECT/topics/TOPIC>) [--dry-run | --send]
                                      dry-run by default; --send signs in-process using SHOPIFY_API_SECRET (README, "Cutover runbook")
@@ -90,6 +92,7 @@ const USAGE = `usage:
                                      No network, no code run; a second run changes nothing (README, "Port an App")
   glow-kit check-portability [dir]   check App code against the portability rules (default: .)
   glow-kit introspect-types <models-dir> --app <id> --out <file> [--include-inputs]   read-only: snapshot field and optional filter/sort types from the App's DEVELOPMENT Gadget env (key in GADGET_API_KEY)
+  glow-kit introspect-types --models <a,b,...> --app <id> --out <file> [--include-inputs]   the same, for models named instead of read from a directory
   glow-kit check-types <models-dir> --app <id> --types <snapshot.json> [--live]   diff emitted columns vs the snapshot; --live also re-introspects the dev env (GADGET_API_KEY)
   glow-kit port-schema <models-dir> --app <id> --types <snapshot.json> --out <dir> [--skip <model>,...] [--nullable-required] [--no-foreign-keys] [--allow-unsupported] [--config <port-schema.json>]
   glow-kit port-schema --inventory <inventory.json> --app <id> --types <snapshot.json> --out <dir> [the same options] [--source gadget]
@@ -359,7 +362,7 @@ async function gdprCommand(args) {
 const WEBHOOKS_USAGE = `webhooks: usage:
   glow-kit webhooks replay <id> [app-module]
   glow-kit webhooks replay --app <id> --code <SQLSTATE|class|no-shop|swept> --since <time> [--until <time>] [--limit <n>] [--dry-run] [app-module]
-  glow-kit webhooks toml --env <production|dev|preview> [--write|--check [--platform-id <id>]] [--file <path>] [app-module]`;
+  glow-kit webhooks toml --env <production|dev|preview> [--write|--check [--platform-id <id>] [--if-delivered]] [--file <path>] [app-module]`;
 async function webhooksCommand(args) {
     const [sub, ref, appModule] = args;
     if (sub === "toml")
@@ -507,6 +510,7 @@ async function checkTypesCommand(args) {
         return 1;
     }
 }
+const MODEL_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
 async function introspectCommand(args) {
     const includeInputs = args.includes("--include-inputs");
     args = args.filter((a) => a !== "--include-inputs");
@@ -514,7 +518,7 @@ async function introspectCommand(args) {
     const positional = [];
     for (let i = 0; i < args.length; i++) {
         const a = args[i];
-        if (a === "--app" || a === "--out" || a === "--fill-from")
+        if (a === "--app" || a === "--out" || a === "--fill-from" || a === "--models")
             flags.set(a, args[++i] ?? "");
         else
             positional.push(a);
@@ -523,12 +527,34 @@ async function introspectCommand(args) {
     const app = flags.get("--app");
     const out = flags.get("--out");
     const key = process.env.GADGET_API_KEY;
-    if (!modelsDir || !app || !out || !key) {
-        process.stderr.write("introspect-types: needs <models-dir>, --app, --out and GADGET_API_KEY in the environment\n");
+    const listed = flags.get("--models");
+    if (listed !== undefined && (modelsDir || flags.has("--fill-from"))) {
+        process.stderr.write("introspect-types: --models replaces <models-dir>, and --fill-from needs the models directory: give one or the other\n");
         return 2;
     }
-    const files = loadGadgetModels(modelsDir).filter((f) => !DEFAULT_SKIP.includes(f.model));
-    const models = files.map((f) => f.model);
+    if ((!modelsDir && listed === undefined) || !app || !out || !key) {
+        process.stderr.write("introspect-types: needs <models-dir> (or --models <a,b,...>), --app, --out and GADGET_API_KEY in the environment\n");
+        return 2;
+    }
+    let files = [];
+    let models;
+    if (listed !== undefined) {
+        const names = [...new Set(listed.split(",").map((m) => m.trim()).filter(Boolean))];
+        const bad = names.filter((m) => !MODEL_NAME.test(m));
+        if (bad.length) {
+            process.stderr.write(`introspect-types: --models takes model API identifiers (letters and digits, starting with a letter), not ${JSON.stringify(bad[0])}\n`);
+            return 2;
+        }
+        models = names.filter((m) => !DEFAULT_SKIP.includes(m)).sort();
+        if (!models.length) {
+            process.stderr.write("introspect-types: --models names no model to snapshot\n");
+            return 2;
+        }
+    }
+    else {
+        files = loadGadgetModels(modelsDir).filter((f) => !DEFAULT_SKIP.includes(f.model));
+        models = files.map((f) => f.model);
+    }
     try {
         const snapshot = await introspectApp({ app, models, key, includeInputs });
         const donor = flags.get("--fill-from");
@@ -614,10 +640,20 @@ function portSchemaCommand(argv) {
         throw error;
     }
 }
+function hasDelivery(resolved, env) {
+    try {
+        deliveryFor(resolved, env);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
 async function webhooksTomlCommand(args) {
     let env;
     let file;
     let platformId;
+    let ifDelivered = false;
     let mode = "print";
     const rest = [];
     for (let i = 0; i < args.length; i++) {
@@ -642,6 +678,8 @@ async function webhooksTomlCommand(args) {
             }
             platformId = value;
         }
+        else if (a === "--if-delivered")
+            ifDelivered = true;
         else if (a === "--write" || a === "--check") {
             if (mode !== "print") {
                 process.stderr.write(`webhooks toml: --write and --check are exclusive\n${WEBHOOKS_USAGE}\n`);
@@ -664,6 +702,10 @@ async function webhooksTomlCommand(args) {
         process.stderr.write(`webhooks toml: --platform-id goes with --check\n${WEBHOOKS_USAGE}\n`);
         return 2;
     }
+    if (ifDelivered && mode !== "check") {
+        process.stderr.write(`webhooks toml: --if-delivered goes with --check\n${WEBHOOKS_USAGE}\n`);
+        return 2;
+    }
     const e = env;
     try {
         const app = await loadAppModule(rest[0]);
@@ -675,6 +717,10 @@ async function webhooksTomlCommand(args) {
             return 1;
         }
         const current = fs.readFileSync(target, "utf8");
+        if (ifDelivered && app.webhooks && !hasDelivery(resolveWebhooks(app.webhooks, { appId: app.id }), e)) {
+            process.stdout.write(`::notice::webhooks toml: defineApp declares no webhook delivery for ${e} yet, so ${shown} is not checked. Add webhooks.delivery.${e} once the Platform has made the App's topic, then regenerate (--write)\n`);
+            return 0;
+        }
         const generated = generateShopifyConfig(app, e, current);
         if (mode === "print") {
             process.stdout.write(generated);

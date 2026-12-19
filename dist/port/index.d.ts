@@ -22,6 +22,11 @@ export interface PortResult {
     first: boolean;
     dryRun: boolean;
     appId: string;
+    /**
+     * The `delivery` block app.ts needs, when the port has Pub/Sub topics to give it but app.ts was edited since the
+     * port wrote it (so was kept) and does not name them (glow-platform#3373). The CLI prints it; PORTING.md lists it.
+     */
+    deliveryBlock?: string;
 }
 /**
  * Port the Gadget App at `root`. Throws PortError for a usage problem, AssessError when it is not an App the Kit
@@ -30,4 +35,15 @@ export interface PortResult {
 export declare function portRepository(root: string, options?: PortOptions, seam?: {
     source?: Source;
 }): PortResult;
+/** Which planned changes to make: those that change something, less files the port wrote before and someone has edited since. */
+/**
+ * The `delivery: { ... }` block for the topics the port was given, or undefined when app.ts already declares them:
+ * `defineApp({ webhooks: { delivery: { <env>: { pubsubTopic: <topic> } } } })`, followed through a `const` named
+ * for `webhooks` or `delivery`. Read structurally with comments removed, so a topic in a comment, in another string or
+ * object, or under the other environment does not count. Written the way the port writes it into a fresh app.ts.
+ */
+export declare function missingDeliveryBlock(appTs: string, delivery: {
+    production?: string | undefined;
+    dev?: string | undefined;
+}): string | undefined;
 export { AssessError };

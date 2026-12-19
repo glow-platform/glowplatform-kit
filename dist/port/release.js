@@ -84,12 +84,46 @@ export function isGadgetWorkflow(text) {
 }
 export function kitCiWorkflow(dev) {
     const base = ciWorkflow(true, kitRef(PUBLIC_KIT_PACKAGE)).replace(/^name: CI\n/, "name: Kit CI\n");
+    const job = base
+        .replace("    timeout-minutes: 10\n    steps:\n", `    timeout-minutes: 20
+    services:
+      postgres:
+        # The official image, from its mirror on Amazon ECR Public: Docker Hub refused the hosted runners with 429.
+        image: public.ecr.aws/docker/library/postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5418:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      KIT_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5418/postgres
+    steps:
+`)
+        .replace("      - run: npm ci\n", `      # The port makes no network calls, so it cannot write npm's lockfile.
+      - name: package-lock.json is committed
+        run: |
+          if [ ! -f package-lock.json ]; then
+            echo "::error file=package.json::No package-lock.json, and CI installs with npm ci. In the App: npm install, commit package-lock.json, git rm the yarn or pnpm lockfile, and push (PORTING.md, port-lockfile)"
+            exit 1
+          fi
+      - run: npm ci
+`);
+    if (job === base || !job.includes("package-lock.json is committed"))
+        throw new Error("kitCiWorkflow: the App template's CI changed shape");
+    const check = (env) => `NODE_OPTIONS=--import=tsx npx glow-kit webhooks toml --env ${env} --check --if-delivered app.ts`;
     return `# The App's CI on the Glow Kit: written by \`glow-kit port\` from the Kit's App template. It replaces
 # Gadget's workflows, which ran \`ggt\` against Gadget. Tests only: the Platform's release deploys.
-${base}      # The committed Shopify configs carry the webhook subscriptions app.ts declares.
+${job}      # The committed Shopify configs carry the webhook subscriptions app.ts declares. Until app.ts names an
+      # environment's Pub/Sub topic (the Platform makes it at provision), that environment's check is skipped.
       - name: Shopify webhook config matches app.ts
         run: |
-          npx glow-kit webhooks toml --env production --check app.ts${dev ? "\n          npx glow-kit webhooks toml --env dev --check app.ts" : ""}
+          ${check("production")}${dev ? `\n          ${check("dev")}` : ""}
+      - name: Test
+        run: npm test --if-present
 `;
 }
 export function lockfileTodos(lockfiles) {

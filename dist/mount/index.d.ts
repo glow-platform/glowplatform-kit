@@ -5,6 +5,8 @@ export declare const REACT_VERSION_ATTRIBUTE = "data-glow-react";
 export declare const MOUNT_CHECK_TIMEOUT_MS = 20000;
 export declare const DEFAULT_ROOT_SELECTOR = "#root";
 export declare const DEFAULT_SETTLE_MS = 1000;
+/** The window property the Kit's watcher sets to `{ release, signal }` (glow-platform#3351). */
+export declare const PAGE_GLOBAL = "__glowMount";
 /** Who decides the admin is mounted: the Kit's watcher, or the App via markMounted(). */
 export type MountSignal = "auto" | "explicit";
 /**

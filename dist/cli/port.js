@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { AssessError, PortError, portRepository } from "../port/index.js";
 import { takeSourceFlag } from "../source/index.js";
 const USAGE = "usage: glow-kit port <path> [--app <id>] [--types <snapshot>] [--client-id <id>] [--pubsub-topic <topic>] [--platform-id <id>]\n" +
-    "                     [--dev-client-id <id>] [--dev-url <url>] [--dev-pubsub-topic <topic>] [--dry-run] [--source gadget]";
+    "                     [--dev-client-id <id>] [--dev-name <name>] [--dev-url <url>] [--dev-pubsub-topic <topic>] [--dry-run] [--source gadget]";
 const FLAGS = {
     "--app": "appId",
     "--types": "types",
@@ -10,6 +10,7 @@ const FLAGS = {
     "--pubsub-topic": "pubsubTopic",
     "--platform-id": "platformId",
     "--dev-client-id": "devClientId",
+    "--dev-name": "devName",
     "--dev-url": "devUrl",
     "--dev-pubsub-topic": "devPubsubTopic",
 };
@@ -73,6 +74,11 @@ export function portCommand(argv) {
     }
     for (const f of result.kept)
         say(`  kept    ${f}: edited since the port wrote it, so left as it is`);
+    if (result.deliveryBlock) {
+        say(`port: app.ts does not declare where the Shopify configs now deliver, so \`glow-kit webhooks toml --check\` fails until it does. Add this to the webhooks block of its defineApp:`);
+        for (const line of result.deliveryBlock.split("\n"))
+            say(`    ${line}`);
+    }
     if (result.changes.length)
         say(`port: ${result.todos.length} item${result.todos.length === 1 ? "" : "s"} the port left, and every finding that needs an agent, are checkboxes in PORTING.md.`);
     return 0;

@@ -12,7 +12,7 @@ import { apiVersionOf, appModule, handlerTopics, webhooksModule } from "./app-mo
 import { rewriteGitignore, rewritePackageJson, rewriteTsconfig } from "./package.js";
 import { renderPorting } from "./porting-md.js";
 import { filesUnder, gadgetNotesDirs, isGadgetWorkflow, kitCiWorkflow, listSymlinks, lockfileTodos, planSymlinks } from "./release.js";
-import { dropTomlKey, platformUrl, pointAtPlatform, portSubscriptions, withHeader, withoutHeader } from "./shopify.js";
+import { dropTomlKey, platformUrl, pointAtPlatform, portSubscriptions, setTomlKey, withHeader, withoutHeader } from "./shopify.js";
 import { isGadgetClientFile, kitClientFile, rewriteIndexHtml, rewriteSource, sessionFile } from "./source.js";
 export { PORT_CODES } from "./types.js";
 export { AGENTS_END, AGENTS_FILE, AGENTS_START, agentsSection, playbookPath, withAgentsSection } from "./agents-md.js";
@@ -52,6 +52,10 @@ export function portRepository(root, options = {}, seam = {}) {
         throw new PortError(`--platform-id ${JSON.stringify(opts.platformId)}: a Platform id is 3 to 20 lower-case letters or digits`);
     if (opts.devUrl !== undefined && !/^https:\/\/[^/\s]+$/.test(opts.devUrl))
         throw new PortError(`--dev-url ${JSON.stringify(opts.devUrl)}: the dev App's address, https://<host> with no path`);
+    if (opts.devName !== undefined && !/^[^\s\p{Cc}](?:[^\p{Cc}\p{Zl}\p{Zp}]{0,98}[^\s\p{Cc}])?$/u.test(opts.devName))
+        throw new PortError(`--dev-name ${JSON.stringify(opts.devName)}: the dev Shopify app's name, one line of 1 to 100 characters, no line or paragraph separator, no space at either end`);
+    if (opts.devName !== undefined && !opts.devClientId)
+        throw new PortError("--dev-name names the dev Shopify app, whose config is written only with --dev-client-id");
     for (const [flag, id] of [["--client-id", opts.clientId], ["--dev-client-id", opts.devClientId]]) {
         if (id !== undefined && !/^[a-f0-9]{32}$/.test(id))
             throw new PortError(`${flag}: a Shopify client ID is 32 hexadecimal characters`);
@@ -208,8 +212,16 @@ export function portRepository(root, options = {}, seam = {}) {
                 set(rel, "remove", undefined, ["a workflow that runs Gadget's CLI (`ggt`): it would push the Kit's code to Gadget"]);
         }
     }
-    set(".github/workflows/kit-ci.yml", "create", kitCiWorkflow(plan.has("shopify.app.dev.toml") || tree.has("shopify.app.dev.toml")), ["the App's CI: install, typecheck, build, and the Shopify configs checked against app.ts"]);
-    todos.push({ file: ".github/workflows/kit-ci.yml", line: 0, code: "port-ci", title: "Add the App's tests to CI", detail: "the workflow installs, typechecks, builds and checks the Shopify configs. Tests that start the App need Postgres (`services: postgres`, `KIT_TEST_DATABASE_URL`)" });
+    set(".github/workflows/kit-ci.yml", "create", kitCiWorkflow(plan.has("shopify.app.dev.toml") || tree.has("shopify.app.dev.toml")), ["the App's CI: install, typecheck, build, the Shopify configs checked against app.ts, and the App's tests with Postgres"]);
+    const portedPkg = current("package.json");
+    let hasTests = false;
+    try {
+        hasTests = typeof JSON.parse(portedPkg ?? "{}").scripts?.test === "string";
+    }
+    catch {
+    }
+    if (!hasTests)
+        todos.push({ file: ".github/workflows/kit-ci.yml", line: 0, code: "port-ci", title: "The App has no tests for CI to run", detail: "package.json has no `test` script, so CI's `npm test --if-present` runs nothing. Add the App's tests; they get Postgres at `KIT_TEST_DATABASE_URL`" });
     const flaggedLockfiles = new Set(findings.filter((f) => f.code === "extension-lockfile").flatMap((f) => f.at.map((a) => a.file)));
     todos.push(...lockfileTodos(inv.app.lockfiles.filter((f) => current(f) !== null && !flaggedLockfiles.has(f))));
     const vitest = tree.files.find((f) => /^vitest\.config\.[cm]?[jt]s$/.test(f));
@@ -250,6 +262,13 @@ export function portRepository(root, options = {}, seam = {}) {
     });
     const doneNow = [...plan.values()].map((c) => ({ file: c.file, kind: c.kind, why: c.why }));
     const changes = applyable(abs, plan, record?.written ?? {});
+    const deliveryBlock = changes.kept.includes("app.ts") ? missingDeliveryBlock(tree.read("app.ts") ?? "", delivery) : undefined;
+    if (deliveryBlock) {
+        todos.push({
+            file: "app.ts", line: 0, code: "port-shopify-config", title: "Declare the webhook delivery in app.ts",
+            detail: `the Shopify configs now deliver to the Platform's Pub/Sub topics, and app.ts (kept: edited since the port wrote it) does not name them, so \`glow-kit webhooks toml --check\` fails. Add this to the \`webhooks\` block of \`defineApp\`: \`${deliveryBlock.replace(/\s*\n\s*/g, " ")}\``,
+        });
+    }
     const done = mergeDone(record?.done ?? [], doneNow.filter((d) => changes.apply.some((c) => c.file === d.file)));
     const generatedBy = `glow-kit port (${pkg.name}@${pkg.version})`;
     const porting = renderPorting({ name: inv.app.name ?? appId, generatedBy, done, findings, resolved, todos: dedupe(todos) });
@@ -272,7 +291,7 @@ export function portRepository(root, options = {}, seam = {}) {
         if (!fs.existsSync(recordFile) || fs.readFileSync(recordFile, "utf8") !== body)
             fs.writeFileSync(recordFile, body);
     }
-    return { changes: changes.apply, kept: changes.kept, todos: dedupe(todos), first: record === null, dryRun, appId };
+    return { changes: changes.apply, kept: changes.kept, todos: dedupe(todos), first: record === null, dryRun, appId, ...(deliveryBlock ? { deliveryBlock } : {}) };
 }
 function customerFields(inv) {
     const hits = inv.models
@@ -327,17 +346,129 @@ function planShopifyConfigs({ inv, opts, appId, current, set, todos, has, writte
     }
     let dev = dropTomlKey(withoutHeader(next), "handle");
     dev = pointAtPlatform(dev, { url: opts.devUrl ?? null, clientId: opts.devClientId });
+    if (opts.devName)
+        dev = setTomlKey(dev, null, "name", JSON.stringify(opts.devName));
     if (opts.devPubsubTopic)
         dev = portSubscriptions(dev, "dev", { appId, topics, apiVersion, pubsubTopic: opts.devPubsubTopic });
     dev = withHeader(dev, [`The dev Shopify app (client ${opts.devClientId}), for the Platform's dev App. Deploy it only with its own config: \`shopify app deploy --config dev\`.`, ...header("dev")]);
     if (!dev.endsWith("\n"))
         dev += "\n";
-    set(devFile, "create", dev, ["the dev Shopify app's config, from shopify.app.toml with the dev client ID"]);
-    todos.push({ file: devFile, line: 0, code: "port-shopify-config", title: "Name the dev Shopify app", detail: "`name` is copied from production: set it to the dev Shopify app's own" });
+    set(devFile, "create", dev, [`the dev Shopify app's config, from shopify.app.toml with the dev client ID${opts.devName ? " and its name from --dev-name" : ""}`]);
+    if (!opts.devName)
+        todos.push({ file: devFile, line: 0, code: "port-shopify-config", title: "Name the dev Shopify app", detail: "`name` is copied from production: set it to the dev Shopify app's own, or give `--dev-name` and run `glow-kit port` again" });
     if (!opts.devUrl)
         todos.push({ file: devFile, line: 0, code: "port-shopify-config", title: "The dev app's address", detail: "application_url and redirect_urls are production's (or Gadget's): give `--dev-url https://<dev App host>` and run `glow-kit port` again" });
     if (!opts.devPubsubTopic)
         todos.push({ file: devFile, line: 0, code: "port-shopify-config", title: "Dev webhook subscriptions", detail: "give `--dev-pubsub-topic` and run `glow-kit port` again" });
+}
+export function missingDeliveryBlock(appTs, delivery) {
+    const entries = ["dev", "production"].flatMap((env) => (delivery[env] ? [[env, delivery[env]]] : []));
+    if (!entries.length)
+        return undefined;
+    const declared = declaredPubsubTopics(withoutComments(appTs));
+    if (entries.every(([env, topic]) => declared.get(env) === topic))
+        return undefined;
+    return ["delivery: {", ...entries.map(([env, topic]) => `  ${env}: { pubsubTopic: ${JSON.stringify(topic)} },`), "},"].join("\n");
+}
+function declaredPubsubTopics(src) {
+    const out = new Map();
+    const call = /\bdefineApp\s*(?:<[^>]*>)?\s*\(\s*\{/.exec(src);
+    if (!call)
+        return out;
+    const app = objectBody(src, call.index + call[0].length - 1);
+    const webhooks = propertyObject(src, app, "webhooks");
+    const deliveryObj = webhooks && propertyObject(src, webhooks, "delivery");
+    if (!deliveryObj)
+        return out;
+    for (const env of ["dev", "production", "preview"]) {
+        const entry = propertyObject(src, deliveryObj, env);
+        if (!entry)
+            continue;
+        const topic = new RegExp(`(?:^|[\\s,{])["']?pubsubTopic["']?\\s*:\\s*(["'\`])([^"'\`]*)\\1`).exec(topLevel(entry.text));
+        if (topic)
+            out.set(env, topic[2]);
+    }
+    return out;
+}
+function objectBody(src, open) {
+    let depth = 0;
+    for (let i = open; i < src.length; i++) {
+        const c = src[i];
+        if (c === '"' || c === "'" || c === "`")
+            i = stringEnd(src, i);
+        else if (c === "{" || c === "(" || c === "[")
+            depth++;
+        else if (c === "}" || c === ")" || c === "]") {
+            depth--;
+            if (depth === 0)
+                return { text: src.slice(open + 1, i) };
+        }
+    }
+    return { text: src.slice(open + 1) };
+}
+function propertyObject(src, body, name) {
+    const top = topLevel(body.text);
+    const key = `(?:^|[\\s,{])["']?${name}["']?`;
+    const inline = new RegExp(`${key}\\s*:\\s*\\{`).exec(top);
+    if (inline)
+        return objectBody(body.text, inline.index + inline[0].length - 1);
+    const ref = new RegExp(`${key}\\s*:\\s*([A-Za-z_$][\\w$]*)\\s*(?:,|$)`).exec(top) ?? new RegExp(`(?:^|[\\s,{])(${name})\\s*(?:,|$)`).exec(top);
+    if (!ref)
+        return undefined;
+    const decl = new RegExp(`\\b(?:const|let|var)\\s+${ref[1].replace(/\$/g, "\\$")}\\b[^=;]*=\\s*\\{`).exec(topLevel(src));
+    return decl ? objectBody(src, decl.index + decl[0].length - 1) : undefined;
+}
+function topLevel(text) {
+    let out = "";
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (c === '"' || c === "'" || c === "`") {
+            const end = stringEnd(text, i);
+            out += depth === 0 ? text.slice(i, end + 1) : " ".repeat(end + 1 - i);
+            i = end;
+            continue;
+        }
+        if (c === "}" || c === ")" || c === "]")
+            depth--;
+        out += depth === 0 || c === "\n" ? c : " ";
+        if (c === "{" || c === "(" || c === "[")
+            depth++;
+    }
+    return out;
+}
+function stringEnd(src, i) {
+    const q = src[i];
+    let j = i + 1;
+    while (j < src.length && src[j] !== q)
+        j += src[j] === "\\" ? 2 : 1;
+    return j;
+}
+function withoutComments(src) {
+    let out = "";
+    for (let i = 0; i < src.length;) {
+        const c = src[i];
+        const n = src[i + 1];
+        if (c === "/" && n === "/") {
+            while (i < src.length && src[i] !== "\n")
+                i++;
+        }
+        else if (c === "/" && n === "*") {
+            const end = src.indexOf("*/", i + 2);
+            i = end < 0 ? src.length : end + 2;
+            out += " ";
+        }
+        else if (c === '"' || c === "'" || c === "`") {
+            const end = stringEnd(src, i);
+            out += src.slice(i, end + 1);
+            i = end + 1;
+        }
+        else {
+            out += c;
+            i++;
+        }
+    }
+    return out;
 }
 function applyable(root, plan, written) {
     const apply = [];

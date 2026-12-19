@@ -4,6 +4,55 @@ Versions before 0.8.3 are described in their commit messages; this file starts a
 
 ## Unreleased
 
+## 0.21.0 (2026-12-19)
+
+A minor version, because it adds options (`glow-kit port --dev-name`, `introspect-types --models`) and testing
+helpers (`app.deliverWebhook`). The mount marker's script moves to the end of `<head>`, which a whole-document admin
+needs to hydrate. There is no schema change.
+
+- **The mount marker's script goes last in `<head>`, so a whole-document admin hydrates**.
+  An admin that hydrates the whole document (React Router 7 framework mode) and renders a synchronous
+  `<script src>` in its root's `<head>`, such as polaris.js, failed to hydrate with React error 418: React 19 took the
+  Kit's inline marker script, injected first in `<head>`, for the App's script. That page error failed the
+  release's mount check, and React's client re-render cleared the Kit's meta tags. The meta tags stay first in
+  `<head>`; the script now goes just before `</head>`, after the App's own scripts. It still runs before the body
+  is parsed. An App that worked around the missing tag by reading it itself (migration-test) can drop that.
+
+- **`glow-kit port --dev-name <name>`**. Sets `name` in `shopify.app.dev.toml` and leaves no
+  "Name the dev Shopify app" checkbox. Without it the name is still copied from production and the box stays.
+  A Move's Dev App often shares the Source's development Shopify app, whose name the Platform knows, so the
+  Platform can now pass it. The flag needs `--dev-client-id`, takes one line of 1 to 100 characters (no control
+  character or U+2028/U+2029 separator) with no space at either end, and is kept in the port's record like the other ids.
+
+- **The port says what app.ts needs once the topics are given, and the testing kit delivers webhooks**. A `glow-kit port` run with `--pubsub-topic`/`--dev-pubsub-topic` that keeps an
+  edited `app.ts` now prints the exact `delivery` block to add, and lists it in `PORTING.md`, so the App's
+  `webhooks toml --check` no longer fails on the port's own output with nothing saying why.
+  `@glowplatform/kit/testing`: `startTestApp` supplies a random `KIT_SERVICE_SECRET` unless one is passed
+  (`app.serviceSecret`), so an App that declares a Pub/Sub delivery starts under test, and the new
+  `app.deliverWebhook({ topic, shop, body })` delivers a signed webhook through the door the App mounts.
+  The playbook's `port-shopify-config` covers both.
+
+- **`introspect-types --models <a,b,...>`**. The type snapshot can name its
+  models instead of reading a models directory, since it needs only their names. The Platform
+  uses it to take a Move's snapshot before the port with none of the App's code. A name that is
+  not a model API identifier is refused before anything is asked; `--models` with a directory or
+  `--fill-from` is refused.
+
+- **The CI `glow-kit port` writes passes on the port's own pull request**.
+  `kit-ci.yml` checks each Shopify config with the new `webhooks toml --check --if-delivered`, which passes
+  with a notice while `app.ts` gives that environment no delivery (its Pub/Sub topic comes with `provision`,
+  after the merge) and fails on drift once it does. A first push with no `package-lock.json` fails before
+  `npm ci` with how to make one. The workflow now runs `npm test --if-present` with Postgres at
+  `KIT_TEST_DATABASE_URL`, and the port prefixes an App's `test` script with `NODE_OPTIONS=--import=tsx`.
+  Already-ported Apps keep the CI they have.
+
+- **`markMounted()` marks the served release after a whole-document hydration**. React Router 7 framework mode hydrates `document`, and React 19 then
+  removes the Kit's `glow-release` and `glow-mount-signal` meta tags from `<head>`, so
+  `markMounted()` with no argument marked `"unknown"` and the release's mount check would fail.
+  The injected watcher now records both on `window.__glowMount` at parse time and
+  `markMounted()` falls back to it. An App that reads the meta tag itself to pass
+  `markMounted(release)` can drop that workaround.
+
 ## 0.20.0 (2026-12-18)
 
 A minor version, because public `/health` returns less to an unauthenticated caller: `env` is `{ ok }` only. There is

@@ -11,5 +11,18 @@ export interface MountMarkerOptions {
 }
 /** The inline script that maintains html[data-glow-mounted]. */
 export declare function mountWatcherScript(release: string, rootSelector?: string, settleMs?: number, mountSignal?: MountSignal): string;
-/** Insert the static meta tags and the watcher script right after `<head>`. */
+/**
+ * Insert the static meta tags right after `<head>` and the watcher script last
+ * in `<head>`.
+ *
+ * The script goes last because an admin that hydrates the whole document
+ * (React Router 7 framework mode) has React 19 own `<head>`: React skips the
+ * `<meta>` and `<link>` tags it did not render, but takes the first `<script>`
+ * it meets for the next one it rendered, unless that script is both src and
+ * async. First in `<head>`, the Kit's inline script was taken for the App's
+ * own synchronous `<script src>`, hydration failed (React error 418), and React's
+ * client re-render cleared the meta tags (glow-platform#3401). Last, every
+ * script the App rendered comes before it. It still runs while `<head>` is
+ * parsed, before the body and before any deferred or module script.
+ */
 export declare function injectMountMarker(html: string, opts: MountMarkerOptions): string;

@@ -22,6 +22,12 @@ export interface PortOptions {
     devClientId?: string;
     /** The production Platform id (`https://<id>.glowplatform.app`). Default: the prefix of `pubsubTopic`. */
     platformId?: string;
+    /**
+     * The dev Shopify app's own name, for shopify.app.dev.toml's `name` (glow-kit#405). Without it the name is copied from
+     * production and left as a PORTING.md item. A Move's Dev App often shares the Source's development app, whose name
+     * the Platform's survey knows.
+     */
+    devName?: string;
     /** The dev App's address, for shopify.app.dev.toml's application_url. */
     devUrl?: string;
     /** The production Pub/Sub topic the Platform made for the App (`<platform id>-shopify-<suffix>`). */

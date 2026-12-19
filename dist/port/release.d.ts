@@ -33,7 +33,13 @@ export interface LinkPlan {
 export declare function planSymlinks(root: string, links: Link[]): LinkPlan;
 /** A workflow that runs Gadget's CLI (`ggt push`, `ggt deploy`): it would push the Kit's code to Gadget. */
 export declare function isGadgetWorkflow(text: string): boolean;
-/** `.github/workflows/kit-ci.yml`: the template's App CI, and a check that the committed Shopify configs match app.ts. */
+/**
+ * `.github/workflows/kit-ci.yml`: the template's App CI, the App's tests against a Postgres service, and a check that
+ * the committed Shopify configs match app.ts. It passes on the port's own pull request (glow-platform#3350): a missing
+ * package-lock.json fails first with how to make one, and an environment app.ts gives no delivery yet (its Pub/Sub topic
+ * comes with `provision`, after the merge) skips that config's check with a notice. Once app.ts names the topic, the
+ * check holds the config to it.
+ */
 export declare function kitCiWorkflow(dev: boolean): string;
 /** One checkbox per yarn or pnpm lockfile: the Platform builds with npm, from a committed package-lock.json. */
 export declare function lockfileTodos(lockfiles: string[]): Todo[];
