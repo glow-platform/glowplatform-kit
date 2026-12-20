@@ -99,5 +99,11 @@ export declare class GadgetInternalSource implements ExportSource {
         select: string[];
         ids?: string[];
     }): Promise<SourcePage>;
+    /**
+     * Every model's list field in the public API, as Gadget's own schema names it (one request, kept): the model's name
+     * with its first letter as the schema's type has it, to the field. Gadget's plural is not a rule a caller can
+     * repeat: a name that is already plural gets one more `s` (`appSettings` -> `appSettingss`).
+     */
+    listFields(): Promise<ReadonlyMap<string, string>>;
     fileUrls(model: string, fields: string[], ids: string[]): Promise<Map<string, Record<string, SourceFile | null>>>;
 }

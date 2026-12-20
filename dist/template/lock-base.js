@@ -1,6 +1,6 @@
 export const LOCK_BASE = {
     "kit": {
-        "version": "0.21.0",
+        "version": "0.22.0",
         "license": "MIT",
         "dependencies": {
             "@babel/parser": "8.1.8",
@@ -23,7 +23,7 @@ export const LOCK_BASE = {
             "glow-kit": "dist/cli/bin.js"
         },
         "engines": {
-            "node": ">=22 <27"
+            "node": ">=24 <25"
         },
         "peerDependencies": {
             "@sentry/node": ">=10.57.0 <12",

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { AssessError, PortError, portRepository } from "../port/index.js";
 import { takeSourceFlag } from "../source/index.js";
 const USAGE = "usage: glow-kit port <path> [--app <id>] [--types <snapshot>] [--client-id <id>] [--pubsub-topic <topic>] [--platform-id <id>]\n" +
-    "                     [--dev-client-id <id>] [--dev-name <name>] [--dev-url <url>] [--dev-pubsub-topic <topic>] [--dry-run] [--source gadget]";
+    "                     [--dev-client-id <id>] [--dev-name <name>] [--dev-url <url>] [--dev-pubsub-topic <topic>] [--dry-run] [--source gadget]\nConverting yarn.lock files requires npm and registry access. --dry-run stays offline.";
 const FLAGS = {
     "--app": "appId",
     "--types": "types",

@@ -4,6 +4,39 @@ Versions before 0.8.3 are described in their commit messages; this file starts a
 
 ## Unreleased
 
+## 0.22.0 (2026-12-20)
+
+A minor version, because it adds `GadgetInternalSource.listFields()` and `CompareOptions.listFields`, and because the
+Kit now needs Node 24 (`engines.node` is `>=24 <25`): an App on another major gets npm's `EBADENGINE` warning. The
+compare fix is what a Move with a model such as `appSettings` needs to pass its rehearsal. There is no schema change.
+
+- **`glow-kit compare` asks Gadget for a model's list by Gadget's own name**. Compare built each list query
+  with the Kit's plural rule, so `appSettings` was asked for as `appSettingses`. Gadget gives a name that is already
+  plural one more `s` (`appSettingss`), answered `Cannot query field`, and the model's list and every case that
+  needed it failed (10 cases on swam, exit 1). Compare now reads the list fields from Gadget's schema, one request
+  before the first list (`GadgetInternalSource.listFields()`, the lookup the export's file reads already used), and
+  the estimate counts it (`1 schema`). When the schema cannot be read it says so and uses the Kit's own plurals, as
+  before. `--timing` still uses the Kit's plurals.
+
+- **The nightly subscriptions pass says why it did not finish**. When the Shop's subscription list
+  failed, `ensureShopSubscriptions` returned the reason in `error` and planned nothing, but the warning
+  `sync: ensureShopSubscriptions did not finish` logged only the unfinished actions, so it read `results: []` with
+  no cause. It now carries `error`, `listed` and `calls` too (`unfinishedSubscriptionsLog`).
+
+- **`glow-kit port` replaces Yarn locks at the root and in extensions**.
+  This needs npm and registry access. The port reports each swap and applies no edits
+  if generation fails. Dry runs stay offline.
+
+- **`glow-kit port` adds its playbook section to an `agents.md` in any case**. JourneyGlow's agent notes are
+  `agents.md`. Port looked only for `AGENTS.md`, so on a case-insensitive disk (macOS) it planned a new file, found
+  one there it never wrote, and printed `kept AGENTS.md` without the section; on a case-sensitive disk it would have
+  written a second file differing only in case. Port now finds the root file named AGENTS.md in any case (AGENTS.md
+  first when there is more than one), adds the section to it under its own name, and a re-run adds none.
+- **Node 24 only: `engines.node` is `>=24 <25`**. Every App that consumes the Kit now runs
+  Node 24, so the range that admitted Node 22 to 26 tightens to the one supported major, and CI drops its Node 22
+  compatibility row. The example App (`examples/shared-ports`) and the template's lock base follow.
+  An App on Node 22 or 26 now gets npm's `EBADENGINE` warning on install (an error under `engine-strict`).
+
 ## 0.21.0 (2026-12-19)
 
 A minor version, because it adds options (`glow-kit port --dev-name`, `introspect-types --models`) and testing

@@ -7,23 +7,24 @@ import { readTree, SOURCE_FILE } from "../assess/tree.js";
 import { loadGadgetModels, portSchemaFromInventory, PortSchemaError, PORT_SCHEMA_CONFIG, readPortSchemaConfig } from "../codegen/index.js";
 import { PUBLIC_KIT_PACKAGE } from "../kit-package.js";
 import { platformTopicShape } from "../webhooks/declare.js";
-import { AGENTS_FILE, withAgentsSection } from "./agents-md.js";
+import { agentsFile, withAgentsSection } from "./agents-md.js";
 import { apiVersionOf, appModule, handlerTopics, webhooksModule } from "./app-module.js";
+import { yarnSwaps } from "./lockfiles.js";
 import { rewriteGitignore, rewritePackageJson, rewriteTsconfig } from "./package.js";
 import { renderPorting } from "./porting-md.js";
 import { filesUnder, gadgetNotesDirs, isGadgetWorkflow, kitCiWorkflow, listSymlinks, lockfileTodos, planSymlinks } from "./release.js";
 import { dropTomlKey, platformUrl, pointAtPlatform, portSubscriptions, setTomlKey, withHeader, withoutHeader } from "./shopify.js";
 import { isGadgetClientFile, kitClientFile, rewriteIndexHtml, rewriteSource, sessionFile } from "./source.js";
+import { PortError } from "./types.js";
 export { PORT_CODES } from "./types.js";
-export { AGENTS_END, AGENTS_FILE, AGENTS_START, agentsSection, playbookPath, withAgentsSection } from "./agents-md.js";
+export { AGENTS_END, AGENTS_FILE, AGENTS_START, agentsFile, agentsSection, playbookPath, withAgentsSection } from "./agents-md.js";
 export { PLAYBOOK } from "./porting-md.js";
 export { KIT_REACT_EXPORTS, SHIM_TYPE_ONLY, rewriteSource, rewriteIndexHtml, isGadgetClientFile } from "./source.js";
 export { rewritePackageJson, rewriteTsconfig } from "./package.js";
 const pkg = createRequire(import.meta.url)("../../package.json");
 export const RECORD_FORMAT = "glow-kit.port-record/v1";
 export const RECORD_DIR = ".glow-kit/port";
-export class PortError extends Error {
-}
+export { PortError };
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 export function portRepository(root, options = {}, seam = {}) {
     const abs = path.resolve(root);
@@ -142,10 +143,11 @@ export function portRepository(root, options = {}, seam = {}) {
     const gi = rewriteGitignore(current(".gitignore"));
     if (gi.changes.length)
         set(".gitignore", current(".gitignore") === null ? "create" : "rewrite", gi.content, gi.changes);
-    const agents = current(AGENTS_FILE);
+    const agentsName = agentsFile(tree.files);
+    const agents = current(agentsName);
     const agentsNext = withAgentsSection(agents, kit);
     if (agentsNext !== agents)
-        set(AGENTS_FILE, agents === null ? "create" : "rewrite", agentsNext, ["a section pointing agents at PORTING.md and the porting playbook, and what they must not do in a port"]);
+        set(agentsName, agents === null ? "create" : "rewrite", agentsNext, ["a section pointing agents at PORTING.md and the porting playbook, and what they must not do in a port"]);
     const delivery = { production: opts.pubsubTopic, dev: opts.devPubsubTopic };
     set("app.ts", "create", appModule({ inventory: inv, kit, appId, permissions: tree.has("accessControl/permissions.gadget.ts"), delivery, files: tree.files }, todos), [
         "`defineApp`: the App id, Shopify auth with its scopes, the compat block, every schedule, the webhook handlers and the GDPR map",
@@ -222,6 +224,8 @@ export function portRepository(root, options = {}, seam = {}) {
     }
     if (!hasTests)
         todos.push({ file: ".github/workflows/kit-ci.yml", line: 0, code: "port-ci", title: "The App has no tests for CI to run", detail: "package.json has no `test` script, so CI's `npm test --if-present` runs nothing. Add the App's tests; they get Postgres at `KIT_TEST_DATABASE_URL`" });
+    for (const change of yarnSwaps(tree, current, dryRun))
+        plan.set(change.file, change);
     const flaggedLockfiles = new Set(findings.filter((f) => f.code === "extension-lockfile").flatMap((f) => f.at.map((a) => a.file)));
     todos.push(...lockfileTodos(inv.app.lockfiles.filter((f) => current(f) !== null && !flaggedLockfiles.has(f))));
     const vitest = tree.files.find((f) => /^vitest\.config\.[cm]?[jt]s$/.test(f));
@@ -240,6 +244,11 @@ export function portRepository(root, options = {}, seam = {}) {
         const at = f.at[0];
         if (!at)
             return;
+        if (f.code === "extension-lockfile" && at.file.endsWith("/yarn.lock")) {
+            const npm = at.file.replace(/yarn\.lock$/, "package-lock.json");
+            if (plan.has(npm) || (!tree.has(at.file) && tree.has(npm)))
+                resolved.add(i);
+        }
         if (f.code === "symlink" && ((plan.has(at.file) && plan.get(at.file).kind !== "rewrite") || !isLink(at.file)))
             resolved.add(i);
         if (f.code === "source-dependency" && /^`([^`]+)`/.test(f.detail) && /package\.json$/.test(at.file)) {

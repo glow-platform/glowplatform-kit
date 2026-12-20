@@ -2,7 +2,7 @@ import { devEnvironmentOf } from "../config/env.js";
 import { TenancyError } from "../tenancy/index.js";
 import { resolveWebhooks } from "../webhooks/declare.js";
 import { DEFAULT_HANDLER_TIMEOUT_MS, Inbox } from "../webhooks/store.js";
-import { ensureShopSubscriptions } from "../webhooks/subscriptions.js";
+import { ensureShopSubscriptions, unfinishedSubscriptionsLog } from "../webhooks/subscriptions.js";
 import { resolveSync } from "./declare.js";
 import { isBigintId, normaliseShop, SYNC_NIGHTLY_ACTION, SYNC_QUEUE, SYNC_STEP_ACTION, SYNC_SUBSCRIPTIONS_ACTION, SyncService } from "./service.js";
 export function syncSchedules(resolved) {
@@ -89,7 +89,7 @@ export function syncModule(opts) {
                     ctx.logger.error({ shop, doubled: result.doubled.map((d) => ({ id: d.id, topic: d.topic, uri: d.uri })) }, "sync: this Shop has shop-level webhook subscriptions doubling the App's config subscriptions (each event arrives twice); remove them");
                 }
                 if (!result.ok)
-                    ctx.logger.warn({ shop, results: result.results.filter((r) => r.status !== "done") }, "sync: ensureShopSubscriptions did not finish");
+                    ctx.logger.warn({ ...unfinishedSubscriptionsLog(result), shop }, "sync: ensureShopSubscriptions did not finish");
             });
             kit.fastify.addHook("onReady", async () => {
                 void s.ready().catch((error) => logger.warn({ err: { message: error.message, code: error?.code } }, "sync not ready yet; the first run will try again"));

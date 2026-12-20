@@ -1,6 +1,15 @@
 import { resolveWebhooks } from "./declare.js";
 import { HTTPS_PATH } from "./paths.js";
 import { deliveryFor, topicEnum, webhookRegistry } from "./registry.js";
+export function unfinishedSubscriptionsLog(result) {
+    return {
+        shop: result.shop,
+        listed: result.listed,
+        calls: result.calls,
+        ...(result.error ? { error: result.error } : {}),
+        results: result.results.filter((r) => r.status !== "done"),
+    };
+}
 const PAGE_SIZE = 100;
 const MAX_PAGES = 50;
 const MUTATION_COST = 10;

@@ -2,6 +2,11 @@ import { PLAYBOOK } from "./porting-md.js";
 export const AGENTS_FILE = "AGENTS.md";
 export const AGENTS_START = "<!-- glow-kit port: porting playbook -->";
 export const AGENTS_END = "<!-- /glow-kit port -->";
+export function agentsFile(files) {
+    if (files.includes(AGENTS_FILE))
+        return AGENTS_FILE;
+    return [...files].sort().find((f) => f.toLowerCase() === AGENTS_FILE.toLowerCase()) ?? AGENTS_FILE;
+}
 export const playbookPath = (kit) => `node_modules/${kit}/docs/porting-playbook.md`;
 export function agentsSection(kit) {
     return [

@@ -6,7 +6,7 @@ The Glow Kit is the runtime a Shopify App runs on once it lives on Glow Platform
 npm install @glowplatform/kit
 ```
 
-Node.js `>=22 <27` is required (that is the `engines` range in `package.json`). The package is ESM only, and it ships its own TypeScript types.
+Node.js `>=24 <25` is required (that is the `engines` range in `package.json`). The package is ESM only, and it ships its own TypeScript types.
 
 > **Is this for you?** The Kit is built for Apps hosted on Glow Platform. It is published on npm so those Apps can install it without registry credentials. It is not a general-purpose framework, and its interfaces follow what the Platform needs. If you are not on the Platform, you will probably be happier with something else. If you are, read on.
 
@@ -45,7 +45,7 @@ const route: RouteHandler<{ Querystring: { name?: string } }> = async ({ request
 export default route;
 ```
 
-Install the Kit, then start the App. From Node 22.18 on, Node strips the types as it loads a `.ts` file, so these two run as they are. On an earlier Node 22, or for an App ported with TSX or extensionless relative imports, install `tsx` as an App dependency: `glow-kit` loads it itself before it runs App source, so no `NODE_OPTIONS` is needed. Bare `gadget-server` imports need no package: the Kit answers them (`@glowplatform/kit/compat/gadget-server`).
+Install the Kit, then start the App. Node 24 strips the types as it loads a `.ts` file, so these two run as they are. For an App ported with TSX or extensionless relative imports, install `tsx` as an App dependency: `glow-kit` loads it itself before it runs App source, so no `NODE_OPTIONS` is needed. Bare `gadget-server` imports need no package: the Kit answers them (`@glowplatform/kit/compat/gadget-server`).
 
 ```sh
 npm init -y && npm pkg set type=module

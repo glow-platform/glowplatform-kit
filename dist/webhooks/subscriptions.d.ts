@@ -117,6 +117,20 @@ export interface EnsureShopSubscriptionsResult {
     calls: number;
 }
 /**
+ * What a log line about an unfinished pass carries (journeyglow#344): the list's `error` when the list
+ * failed (then nothing was planned, so `results` is empty), and the actions that did not finish.
+ */
+export declare function unfinishedSubscriptionsLog(result: EnsureShopSubscriptionsResult): {
+    shop: string;
+    listed: number;
+    calls: number;
+    error?: {
+        code: string;
+        message: string;
+    };
+    results: ActionResult[];
+};
+/**
  * True when `uri` delivers to Gadget: an http(s) URL whose host is a
  * subdomain of gadget.app, or an https URL on Gadget 1.7's ingress
  * (`webhooks.gadget-services.net`, a path under `/shopify/`, and exactly one

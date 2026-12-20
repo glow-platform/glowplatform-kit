@@ -1,12 +1,12 @@
 {
   "name": "@glowplatform/kit",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "Glow Kit: the host-agnostic, Gadget-compatible App runtime for Glow Platform",
   "private": false,
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=22 <27"
+    "node": ">=24 <25"
   },
   "repository": {
     "type": "git",

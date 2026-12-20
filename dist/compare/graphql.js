@@ -33,7 +33,7 @@ export function selectionOf(select, typename) {
         parts.push("__typename");
     return parts.join(" ");
 }
-export function buildRead(call, prefix = "") {
+export function buildRead(call, prefix = "", listFields) {
     const v = (name) => (prefix ? `${prefix}_${name}` : name);
     const o = call.options;
     const select = selectionOf(o.select, true);
@@ -43,7 +43,7 @@ export function buildRead(call, prefix = "") {
         return { name: call.model, field: `${call.model}(id: $${v("id")}) { ${select} }`, varDefs: [`$${v("id")}: GadgetID!`], variables: { [v("id")]: call.id }, shape: "record" };
     }
     const first = call.method === "findMany" ? o : { ...o, first: 1, last: undefined };
-    const plural = pluralOf(call.model);
+    const plural = listFields?.get(call.model) ?? pluralOf(call.model);
     const type = upperFirst(call.model);
     const defs = [
         ["after", "String"],
@@ -75,7 +75,7 @@ export function documentOf(call) {
     const query = `query ${b.name}(${b.varDefs.join(", ")}) { ${b.field} gadgetMeta { hydrations(modelName: ${JSON.stringify(call.model)}) } }`;
     return { query, variables: b.variables, operationName: b.name };
 }
-export function batchDocument(items, name = "compare") {
+export function batchDocument(items, name = "compare", listFields) {
     const defs = [];
     const variables = {};
     const fields = [];
@@ -83,7 +83,7 @@ export function batchDocument(items, name = "compare") {
     for (const { alias, call } of items) {
         if (!FIELD.test(alias))
             throw new CasesError(`bad alias ${JSON.stringify(alias)}`);
-        const b = buildRead(call, alias);
+        const b = buildRead(call, alias, listFields);
         built.set(alias, b);
         defs.push(...b.varDefs);
         Object.assign(variables, b.variables);

@@ -299,15 +299,18 @@ chose to keep until cutover.
 
 ### `port-lockfile`
 
-**Find it.** `PORTING.md` lists each folder whose lockfile is not npm's.
+**Find it.** `PORTING.md` lists any remaining lockfiles to convert.
 
 **On Gadget.** The App installed with yarn (sometimes pnpm or bun), and
 Gadget's build read that lockfile.
 
 **On the Kit.** The Platform builds with `npm ci`, which installs exactly what
 `package-lock.json` says and refuses a lockfile that does not match
-`package.json`. The port changes `package.json` but makes no network call, so it
-cannot write the lockfile.
+`package.json`. The port replaces root and extension Yarn locks using
+`npm install --package-lock-only --ignore-scripts`. This needs registry access.
+On failure the port names the lockfile and leaves the tree unchanged. Restore
+connectivity or resolve the reported conflict and rerun the port. A dry run
+only lists planned swaps.
 
 **Fix.** In each folder `PORTING.md` names:
 
@@ -725,7 +728,8 @@ yarn.
 **On the Kit.** The Platform builds with npm. An extension not installed
 before `shopify app deploy` fails to build (an import that does not resolve).
 
-**Fix.** Pick one: install the extension as a workspace of the App, or keep
+**Fix.** Port converts each extension's Yarn lock automatically. For other
+lockfiles, pick one: install the extension as a workspace of the App, or keep
 its own `package-lock.json` (its yarn `resolutions` become `overrides`) and
 delete its yarn or pnpm lockfile. An extension that borrowed path aliases from
 the root `tsconfig.json` gets its own small one. Keep its `node_modules` out of

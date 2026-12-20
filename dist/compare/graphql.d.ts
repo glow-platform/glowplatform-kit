@@ -12,8 +12,13 @@ export interface BuiltRead {
 }
 /** A `select` object as a GraphQL selection set's contents. */
 export declare function selectionOf(select: unknown, typename: boolean): string;
+/**
+ * A model's list field where it is not the Kit's own plural: the Source's schema names it (`CompareSource.listFields`).
+ * Gadget gives a name that is already plural one more `s` (`appSettings` -> `appSettingss`), which no rule here repeats.
+ */
+export type ListFields = ReadonlyMap<string, string>;
 /** One read as its root field, with `prefix` (when set) on every variable name. */
-export declare function buildRead(call: ReadCall, prefix?: string): BuiltRead;
+export declare function buildRead(call: ReadCall, prefix?: string, listFields?: ListFields): BuiltRead;
 /** The document the Gadget JS client sends for one call (as the golden recordings hold it). */
 export declare function documentOf(call: ReadCall): {
     query: string;
@@ -24,7 +29,7 @@ export declare function documentOf(call: ReadCall): {
 export declare function batchDocument(items: Array<{
     alias: string;
     call: ReadCall;
-}>, name?: string): {
+}>, name?: string, listFields?: ListFields): {
     query: string;
     variables: Record<string, unknown>;
     built: Map<string, BuiltRead>;

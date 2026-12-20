@@ -266,7 +266,19 @@ export class GadgetInternalSource {
         this.#dbReads++;
         return { rows: conn.edges.map((e) => e.node), endCursor: conn.pageInfo.endCursor, hasNextPage: conn.pageInfo.hasNextPage };
     }
-    #pluralOf(model) {
+    async listFields() {
+        const out = new Map();
+        for (const [type, field] of await this.#listFields())
+            out.set(type.charAt(0).toLowerCase() + type.slice(1), field);
+        return out;
+    }
+    async #pluralOf(model) {
+        const plural = (await this.#listFields()).get(upperFirst(model));
+        if (!plural)
+            throw new GadgetSourceError(`the API has no list field for ${model}`);
+        return plural;
+    }
+    #listFields() {
         this.#plurals ??= this.#gql("_schema", `query { __type(name: "Query") { fields { name type { name ofType { name } } } } }`).then((body) => {
             if (!body.data?.__type)
                 this.#fail("schema", body);
@@ -280,12 +292,7 @@ export class GadgetInternalSource {
             return map;
         });
         this.#plurals.catch(() => (this.#plurals = undefined));
-        return this.#plurals.then((map) => {
-            const plural = map.get(upperFirst(model));
-            if (!plural)
-                throw new GadgetSourceError(`the API has no list field for ${model}`);
-            return plural;
-        });
+        return this.#plurals;
     }
     async fileUrls(model, fields, ids) {
         assertModel(model);

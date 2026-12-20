@@ -103,7 +103,7 @@ export function kitCiWorkflow(dev) {
       KIT_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5418/postgres
     steps:
 `)
-        .replace("      - run: npm ci\n", `      # The port makes no network calls, so it cannot write npm's lockfile.
+        .replace("      - run: npm ci\n", `      # A repository without a Yarn lock can still be missing npm's lockfile.
       - name: package-lock.json is committed
         run: |
           if [ ! -f package-lock.json ]; then
@@ -133,7 +133,7 @@ export function lockfileTodos(lockfiles) {
         const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : ".";
         return {
             file: f, line: 0, code: "port-lockfile", title: "Replace the lockfile with npm's",
-            detail: `in \`${dir}\`: \`npm install\` (it reads ${f.split("/").at(-1)}'s pins), commit package-lock.json, then \`git rm ${f}\`. The port cannot: it makes no network calls. npm refuses peer conflicts that yarn ignored (an ERESOLVE): settle each with an \`overrides\` entry in package.json rather than \`--legacy-peer-deps\``,
+            detail: `in \`${dir}\`: \`npm install\` (it reads ${f.split("/").at(-1)}'s pins), commit package-lock.json, then \`git rm ${f}\`. The port converts Yarn locks only at the root and in extensions. npm refuses peer conflicts that yarn ignored (an ERESOLVE): settle each with an \`overrides\` entry in package.json rather than \`--legacy-peer-deps\``,
         };
     });
 }

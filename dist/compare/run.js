@@ -194,6 +194,7 @@ export async function runCompare(o) {
             after = page.pageInfo.endCursor;
         }
     };
+    const listFields = o.listFields;
     try {
         for (const model of o.models) {
             checkTime();
@@ -207,7 +208,7 @@ export async function runCompare(o) {
             let failed;
             for (;;) {
                 const call = { model, method: "findMany", options: { first: pageSize, ...(after ? { after } : {}), sort: { id: "Ascending" }, select } };
-                const doc = batchDocument([{ alias: "l", call }]);
+                const doc = batchDocument([{ alias: "l", call }], "compare", listFields);
                 const body = await source.query(`list:${model}`, doc.query, doc.variables, 1);
                 pages++;
                 const conn = body.data?.l;
@@ -292,7 +293,7 @@ export async function runCompare(o) {
             const ids = [...pick, String(missing)];
             const select = selectOf(meta);
             const items = ids.map((id, i) => ({ alias: `r${i}`, call: { model, method: "findOne", id, options: { select } } }));
-            const doc = batchDocument(items);
+            const doc = batchDocument(items, "compare", listFields);
             const body = await source.query(`one:${model}`, doc.query, doc.variables, items.length);
             const errors = errorsOf(body, (s) => source.scrub(s), knownNames(manifest, [doc.query]));
             if (!body.data) {
@@ -520,7 +521,7 @@ export async function runCompare(o) {
     async function askAdmin(shop, asked) {
         const out = new Map();
         const send = async (items, bucket) => {
-            const doc = batchDocument(items.map((x) => ({ alias: `c${x.i}`, call: x.gadget })));
+            const doc = batchDocument(items.map((x) => ({ alias: `c${x.i}`, call: x.gadget })), "compare", listFields);
             const body = await source.query(bucket, doc.query, doc.variables, items.length);
             const errors = errorsOf(body, (t) => source.scrub(t), knownNames(manifest, [doc.query]));
             const aliases = new Set(items.map((x) => `c${x.i}`));

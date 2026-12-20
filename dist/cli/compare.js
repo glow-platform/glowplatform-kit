@@ -269,8 +269,8 @@ async function compare(argv) {
         const shopCount = counts.shopifyShop ?? 0;
         const sampled = cases ? (shops === "all" ? shopCount : Math.min(shops, shopCount)) : 0;
         const reserve = sampled ? (cases?.cases.length ?? 0) : 0;
-        const estimate = 1 + pages + models.length + sampled + reserve;
-        process.stderr.write(`compare: ${source.label}: ${models.length} models, ~${estimate} requests (1 count, ~${pages} list pages of ${pageSize}, ${models.length} single-read batches, ${sampled} admin batches, ${reserve} reserved for admin reads sent alone)\n`);
+        const estimate = 2 + pages + models.length + sampled + reserve;
+        process.stderr.write(`compare: ${source.label}: ${models.length} models, ~${estimate} requests (1 count, 1 schema, ~${pages} list pages of ${pageSize}, ${models.length} single-read batches, ${sampled} admin batches, ${reserve} reserved for admin reads sent alone)\n`);
         for (const m of models)
             process.stderr.write(`  ${m}: ${counts[m] ?? "?"}\n`);
         const reads = models.length + pages + 5 * models.length + sampled * (cases?.cases.length ?? 0) + reserve;
@@ -287,7 +287,16 @@ async function compare(argv) {
                 process.stderr.write(`compare: WARNING: the Platform login has ${Math.max(0, Math.round(left / 60_000))} minutes left; compare stops cleanly 2 minutes before it ends\n`);
         }
         platform = await openPlatform({ url: login.url, manifest, permissions, appId: kitApp, host: localAdapter });
-        const result = await runCompare({ app: kitApp, manifest, models, source, platform, cases, shops, excludeShops: new Set(excludes), pageSize, ...(deadline !== undefined ? { deadline } : {}), onProgress: (l) => process.stderr.write(`${l}\n`) });
+        let listFields;
+        try {
+            listFields = await source.listFields();
+        }
+        catch (error) {
+            if (error instanceof Stop || error instanceof LimitReached)
+                throw error;
+            process.stderr.write(`compare: could not read Gadget's list fields (${scrubMessage(source.scrub(error.message), knownNames(manifest))}): using the Kit's own plurals\n`);
+        }
+        const result = await runCompare({ app: kitApp, manifest, models, source, platform, cases, ...(listFields ? { listFields } : {}), shops, excludeShops: new Set(excludes), pageSize, ...(deadline !== undefined ? { deadline } : {}), onProgress: (l) => process.stderr.write(`${l}\n`) });
         if (result.details.length) {
             fs.writeFileSync(detailsPath, "case\tmodel\tid\tfield\treason\tgadget_hmac_12\tplatform_hmac_12\n", { mode: 0o600 });
             fs.chmodSync(detailsPath, 0o600);

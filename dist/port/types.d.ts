@@ -47,3 +47,5 @@ export interface Change {
     content?: string;
     why: string[];
 }
+export declare class PortError extends Error {
+}

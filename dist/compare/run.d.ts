@@ -47,6 +47,12 @@ export interface CompareSource {
     scrub(text: string): string;
 }
 export interface CompareOptions {
+    /**
+     * Each model's list field as the Source's own schema names it (Gadget: `GadgetInternalSource.listFields()`). Without
+     * it compare asks with the Kit's own plural, which is wrong for a model whose name is already plural: Gadget's
+     * `appSettings` lists as `appSettingss`.
+     */
+    listFields?: ReadonlyMap<string, string>;
     /** The Kit App id the export ledger is keyed by (`--kit-app`, default the Gadget slug). */
     app: string;
     manifest: Manifest;
