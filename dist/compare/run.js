@@ -131,6 +131,13 @@ function errorsOf(body, scrub, known) {
 const GADGET_DENIED = "GGT_PERMISSION_DENIED";
 const KIT_DENIED = "GGT_PERMISSION_DENIED";
 const numOrNull = (v) => (typeof v === "number" ? v : null);
+function linkOf(v) {
+    if (v === null || v === undefined)
+        return null;
+    if (typeof v === "object")
+        return linkOf("id" in v ? v.id : "_link" in v ? v._link : null);
+    return String(v);
+}
 function failCase(r, code, reason) {
     r.status = "failed";
     r.code = code;
@@ -630,6 +637,8 @@ export async function runCompare(o) {
         if (!l.trusted && ledger.available)
             notes.push(`WARNING: ${model}'s differences are not explained: ${l.reason}.`);
     const details = [];
+    const bucketOf = new Map();
+    const explainedField = new Map();
     for (const x of pending) {
         const meta = manifest.models[x.model];
         const g = gadgetRows.get(x.model)?.get(x.id);
@@ -651,6 +660,50 @@ export async function runCompare(o) {
                 gadgetShopifyUpdatedAt: g ? numOrNull(normaliseValue("dateTime", g.shopifyUpdatedAt)) : null,
                 platformShopifyUpdatedAt: p ? numOrNull(normaliseValue("dateTime", p.shopifyUpdatedAt)) : null,
             }, l);
+        bucketOf.set(x, bucket);
+        if (EXPLAINED.has(bucket))
+            for (const d of x.fields)
+                if (!d.field.includes(".") && !d.field.startsWith("("))
+                    explainedField.set(`${x.model}\0${x.id}\0${d.field}`, { bucket, gadget: d.gadget, platform: d.platform });
+    }
+    const relatedOf = (model, id, field) => {
+        const parts = field.split(".");
+        const leaf = parts.pop();
+        let at = { model, id };
+        for (const part of parts) {
+            const rel = manifest.models[at.model]?.relations.find((r) => r.field === part);
+            if (!rel)
+                return null;
+            if (rel.kind === "belongsTo") {
+                const parent = linkOf(gadgetRows.get(at.model)?.get(at.id)?.[rel.column ?? part]);
+                if (parent === null)
+                    return null;
+                at = { model: rel.model, id: parent };
+            }
+            else if (rel.kind === "hasOne" && rel.inverseField) {
+                const back = manifest.models[rel.model]?.relations.find((r) => r.kind === "belongsTo" && r.field === rel.inverseField);
+                const key = back?.column ?? rel.inverseField;
+                const children = [...(gadgetRows.get(rel.model) ?? [])].filter(([, row]) => linkOf(row[key]) === at.id);
+                if (children.length !== 1)
+                    return null;
+                at = { model: rel.model, id: children[0][0] };
+            }
+            else
+                return null;
+        }
+        return { ...at, field: leaf };
+    };
+    for (const x of pending) {
+        let bucket = bucketOf.get(x);
+        if (bucket === "different" && !x.force && /^\d+$/.test(x.id) && x.fields.length) {
+            const through = x.fields.map((d) => {
+                const to = d.field.includes(".") ? relatedOf(x.model, x.id, d.field) : null;
+                const known = to ? explainedField.get(`${to.model}\0${to.id}\0${to.field}`) : undefined;
+                return known && known.gadget === d.gadget && known.platform === d.platform ? known.bucket : null;
+            });
+            if (through.every((b) => b !== null && b === through[0]))
+                bucket = through[0];
+        }
         x.result.buckets[bucket]++;
         for (const d of x.fields)
             details.push({ case: x.result.case, model: x.model, id: x.id, field: d.field, reason: bucket, gadget: d.gadget, platform: d.platform });

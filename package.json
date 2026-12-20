@@ -1,6 +1,6 @@
 {
   "name": "@glowplatform/kit",
-  "version": "0.23.0",
+  "version": "0.23.1",
   "description": "Glow Kit: the host-agnostic, Gadget-compatible App runtime for Glow Platform",
   "private": false,
   "type": "module",

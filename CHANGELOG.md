@@ -4,6 +4,18 @@ Versions before 0.8.3 are described in their commit messages; this file starts a
 
 ## Unreleased
 
+## 0.23.1 (2026-12-20)
+
+A patch: only `glow-kit compare` changes, and nothing an App reads or writes. There is no schema change.
+
+- **`glow-kit compare` explains a row that differs only in a related record's drift.** A read that selects a related
+  record's fields (a roaster with its store connection's last health check) showed that record's drift again on the
+  row that reads it, as `different`, though the record's own row was already explained. Such a row now takes the
+  related record's reason (`gadget_changed`, `kit_changed`…) when every field that differs belongs to a record
+  reached through a `belongsTo` or a `hasOne`, and that record's own row shows the same difference, with the same
+  values on both sides, and was explained. A path through a list (`hasMany`), a parent with several children through
+  the `hasOne`, or a related model the compare did not read stays `different`.
+
 ## 0.23.0 (2026-12-20)
 
 A minor version, because it changes what an App reads: a `Descending` sort on a field that can be null now puts the
