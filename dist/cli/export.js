@@ -16,7 +16,7 @@ const USAGE = `export: usage:
   glow-kit export --app <gadget-app> --manifest <manifest.ts> [--key-stdin] [--kit-app <id>] [--models a,b]
                   [--gadget-env development] [--confirm-env <the same name, when it is not development>]
                   [--files app|local:<dir>|none] [--orphans fail|skip] [--count-only]
-                  [--max-rows 150000] [--max-requests 1000] [--page-size 250] [--concurrency 8] [--report <file.json>]
+                  [--max-rows <n>] [--max-requests <n>] [--page-size 250] [--concurrency 8] [--report <file.json>]
                   [--not-seen-file <file.tsv>] [--app-module <app.ts>]`;
 const ENV_NAME = /^[a-z][a-z0-9-]*$/;
 async function readStdin() {
@@ -74,8 +74,8 @@ export async function exportCommand(argv) {
     }
     let maxRows, maxRequests, pageSize, concurrency;
     try {
-        maxRows = int(flags.get("--max-rows"), "--max-rows", 150_000);
-        maxRequests = int(flags.get("--max-requests"), "--max-requests", 1_000);
+        maxRows = flags.has("--max-rows") ? int(flags.get("--max-rows"), "--max-rows", 0) : undefined;
+        maxRequests = flags.has("--max-requests") ? int(flags.get("--max-requests"), "--max-requests", 0) : undefined;
         pageSize = int(flags.get("--page-size"), "--page-size", 250);
         concurrency = int(flags.get("--concurrency"), "--concurrency", 8);
     }
@@ -132,8 +132,10 @@ export async function exportCommand(argv) {
         process.stderr.write(`export: ${source.label}: ${models.length} models, ~${rows} rows, ~${estimate} requests (pages of ${pageSize})${uncounted.length ? `; not countable, assumed one page: ${uncounted.join(", ")}` : ""}\n`);
         for (const m of models)
             process.stderr.write(`  ${m}: ${counts[m] ?? "?"}\n`);
-        if (rows > maxRows || estimate > maxRequests)
-            throw new Refused(3, `refusing: the estimate is above --max-rows ${maxRows} or --max-requests ${maxRequests}`);
+        if ((maxRows !== undefined && rows > maxRows) || (maxRequests !== undefined && estimate > maxRequests))
+            throw new Refused(3, `refusing: the estimate is above${maxRows !== undefined ? ` --max-rows ${maxRows}` : ""}${maxRows !== undefined && maxRequests !== undefined ? " or" : ""}${maxRequests !== undefined ? ` --max-requests ${maxRequests}` : ""}`);
+        maxRows ??= Math.ceil((rows * 11) / 10) + 100;
+        maxRequests ??= Math.ceil((estimate * 11) / 10) + 10;
     };
     if (bools.has("--count-only")) {
         try {

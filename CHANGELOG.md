@@ -4,6 +4,16 @@ Versions before 0.8.3 are described in their commit messages; this file starts a
 
 ## Unreleased
 
+## 0.24.0 (2026-12-20)
+
+A minor release: `glow-kit export` changes what it does with no limit flag. An App that passes `--max-rows` and
+`--max-requests` sees no change.
+
+- **`glow-kit export` has no fixed size limit.** Without `--max-rows` or `--max-requests` it refused a Source above
+  150,000 rows or 1,000 requests. It now sizes to the Source: each ceiling is the count's own figure plus a tenth, so a
+  run still stops when it reads far more than was counted. A flag is still a limit: the export refuses to start when
+  the estimate is above it. `--count-only` without a flag never refuses.
+
 ## 0.23.1 (2026-12-20)
 
 A patch: only `glow-kit compare` changes, and nothing an App reads or writes. There is no schema change.

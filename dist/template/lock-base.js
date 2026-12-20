@@ -1,6 +1,6 @@
 export const LOCK_BASE = {
     "kit": {
-        "version": "0.23.1",
+        "version": "0.24.0",
         "license": "MIT",
         "dependencies": {
             "@babel/parser": "8.1.8",

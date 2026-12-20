@@ -98,7 +98,7 @@ const USAGE = `usage:
   glow-kit port-schema --inventory <inventory.json> --app <id> --types <snapshot.json> --out <dir> [the same options] [--source gadget]
                                      convert an App's Gadget models (api/models) to a Drizzle schema, manifest and report
   glow-kit export --app <gadget-app> --manifest <manifest.ts> [--key-stdin] [--kit-app <id>] [--models a,b] [--files app|local:<dir>|none]
-                  [--orphans fail|skip] [--count-only] [--max-rows 150000] [--max-requests 1000] [--page-size 250] [--report <file.json>]
+                  [--orphans fail|skip] [--count-only] [--max-rows <n>] [--max-requests <n>] [--page-size 250] [--report <file.json>]
                                      copy rows and files from the App's DEVELOPMENT Gadget env (Internal API, read-only) into its tables
                                      (DATABASE_URL via GLOW_ADAPTER) and FileStore; counts first and refuses above the limits;
                                      resumable and idempotent. Key: GADGET_API_KEY, or piped on stdin with --key-stdin
