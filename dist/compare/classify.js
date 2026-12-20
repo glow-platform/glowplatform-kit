@@ -17,8 +17,15 @@ export function classify(row, ledger) {
         row.gadgetShopifyUpdatedAt != null &&
         row.platformShopifyUpdatedAt > row.gadgetShopifyUpdatedAt)
         return "kept_newer";
-    if (!ledger.available)
+    if (!ledger.available) {
+        if (!ledger.unchecked || !row.onPlatform || !row.onGadget || !row.ledger?.digest || ledger.importedAt === null)
+            return "different";
+        if (row.platformUpdatedAt != null && row.platformUpdatedAt > ledger.importedAt)
+            return "kit_changed";
+        if (row.gadgetUpdatedAt !== null && row.gadgetUpdatedAt > ledger.importedAt)
+            return "gadget_changed";
         return "different";
+    }
     if (row.onPlatform && row.ledger?.digest && row.platformDigest !== null && row.platformDigest !== row.ledger.digest)
         return "kit_changed";
     if (row.onGadget && row.gadgetUpdatedAt !== null && ledger.importedAt !== null && row.gadgetUpdatedAt > ledger.importedAt)
@@ -78,8 +85,14 @@ export async function rowLedger(db, manifest, app, model, ids) {
     return out;
 }
 export async function verifyLedger(db, manifest, app, model, sameIds) {
-    if (!sameIds.length)
-        return { ok: false, reason: "no row compared the same, so the digests could not be checked (rows on the Platform only, with no export_row, are still kit_created)", checked: 0 };
+    if (!sameIds.length) {
+        return {
+            ok: false,
+            unchecked: true,
+            reason: "no row compared the same, so the digests could not be checked (rows on the Platform only, with no export_row, are still kit_created; a row the export wrote that either side updated after the import is still explained)",
+            checked: 0,
+        };
+    }
     const facts = await rowLedger(db, manifest, app, model, sameIds);
     let checked = 0;
     for (const [, f] of facts) {

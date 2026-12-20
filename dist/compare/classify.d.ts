@@ -19,6 +19,8 @@ export interface RowFacts {
     } | null;
     /** The Platform row's rowDigest now (null when it is not on the Platform). */
     platformDigest: string | null;
+    /** The Platform row's updatedAt, epoch ms: only for a model whose digests could not be checked. */
+    platformUpdatedAt?: number | null;
     /** kit.export_conflict's reason for the row, if any. */
     conflict: string | null;
     /** Each side's shopifyUpdatedAt, epoch ms (Shopify models), for kept_newer. */
@@ -38,6 +40,12 @@ export interface ModelLedger {
      * model's digests are not trusted: enough for kit_created and kept_newer.
      */
     rows?: boolean;
+    /**
+     * True when the model is not available only because no row compared the
+     * same, so there was nothing to check its digests against: then a row the
+     * export wrote is still explained by an update after the import.
+     */
+    unchecked?: boolean;
     /** Why it is not available. */
     reason?: string;
 }
@@ -67,4 +75,5 @@ export declare function verifyLedger(db: Database, manifest: Manifest, app: stri
     ok: boolean;
     reason?: string;
     checked: number;
+    unchecked?: boolean;
 }>;

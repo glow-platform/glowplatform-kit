@@ -595,6 +595,7 @@ export async function runCompare(o) {
             let trusted = all.available;
             let reason = all.reason;
             let checked;
+            let unchecked = false;
             if (trusted && !all.importedAt.has(model)) {
                 trusted = false;
                 reason = `kit.export_progress has no row for ${model}`;
@@ -607,8 +608,9 @@ export async function runCompare(o) {
                 checked = v.checked;
                 if (!v.ok)
                     reason = v.reason;
+                unchecked = v.unchecked === true;
             }
-            perModel.set(model, { redactedShops: all.redactedShops, importedAt: all.importedAt.get(model) ?? null, available: trusted, rows: all.available, ...(reason ? { reason } : {}) });
+            perModel.set(model, { redactedShops: all.redactedShops, importedAt: all.importedAt.get(model) ?? null, available: trusted, rows: all.available, ...(unchecked ? { unchecked } : {}), ...(reason ? { reason } : {}) });
             if (byModel.has(model) || !trusted)
                 ledger.models[model] = { trusted, ...(reason ? { reason } : {}), ...(checked !== undefined ? { checked } : {}) };
         }
@@ -644,6 +646,7 @@ export async function runCompare(o) {
                 gadgetUpdatedAt: typeof updated === "number" ? updated : null,
                 ledger: f?.ledger ?? null,
                 platformDigest: f?.platformDigest ?? null,
+                platformUpdatedAt: p ? numOrNull(normaliseValue("dateTime", p.updatedAt)) : null,
                 conflict: f?.conflict ?? null,
                 gadgetShopifyUpdatedAt: g ? numOrNull(normaliseValue("dateTime", g.shopifyUpdatedAt)) : null,
                 platformShopifyUpdatedAt: p ? numOrNull(normaliseValue("dateTime", p.shopifyUpdatedAt)) : null,

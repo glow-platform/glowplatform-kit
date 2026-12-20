@@ -4,6 +4,24 @@ Versions before 0.8.3 are described in their commit messages; this file starts a
 
 ## Unreleased
 
+## 0.23.0 (2026-12-20)
+
+A minor version, because it changes what an App reads: a `Descending` sort on a field that can be null now puts the
+rows with no value first, as Gadget does. `glow-kit compare` also explains a one-row model's drift, which a one-Shop
+App needs to pass a Move's rehearsal. There is no schema change.
+
+- **`glow-kit compare` explains a one-row model's drift**. A model's differences are explained only once a
+  sample of its rows that compared the same carries the export's digests. A model with no such row had no sample, so
+  every difference stayed `different`: a one-Shop App's `shopifyShop`, whose row Gadget keeps updating, failed every
+  rehearsal. For such a model the digests stay untrusted, but a row the export wrote for the App that Gadget updated
+  after the model's import finished is `gadget_changed`, and one the Platform updated after it is `kit_changed`.
+  Digests that were checked and did not match still explain nothing.
+
+- **A `Descending` sort puts nulls first, as Gadget does**. The compat reads ordered `desc nulls last`; on
+  swam, Gadget answered the row with no value first for the same sorted read. Lists and relationship pages change
+  where the sorted field can be null and the nulls are not filtered out. `Ascending` still puts nulls first: it is
+  not measured against Gadget.
+
 ## 0.22.0 (2026-12-20)
 
 A minor version, because it adds `GadgetInternalSource.listFields()` and `CompareOptions.listFields`, and because the
