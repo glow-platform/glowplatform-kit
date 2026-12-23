@@ -16,6 +16,7 @@ const USAGE = `export: usage:
   glow-kit export --app <gadget-app> --manifest <manifest.ts> [--key-stdin] [--kit-app <id>] [--models a,b]
                   [--gadget-env development] [--confirm-env <the same name, when it is not development>]
                   [--files app|local:<dir>|none] [--orphans fail|skip] [--count-only]
+                  [--take-source-row <model>:<record id>]... (a kit_changed row someone decided for the Source)
                   [--max-rows <n>] [--max-requests <n>] [--page-size 250] [--concurrency 8] [--report <file.json>]
                   [--not-seen-file <file.tsv>] [--app-module <app.ts>]`;
 const ENV_NAME = /^[a-z][a-z0-9-]*$/;
@@ -41,11 +42,21 @@ export async function exportCommand(argv) {
     const args = picked.args;
     const flags = new Map();
     const bools = new Set();
+    const takeSourceRows = [];
     const valued = ["--app", "--kit-app", "--manifest", "--gadget-env", "--confirm-env", "--models", "--files", "--orphans", "--max-rows", "--max-requests", "--page-size", "--concurrency", "--report", "--not-seen-file", "--app-module"];
     for (let i = 0; i < args.length; i++) {
         const a = args[i];
         if (valued.includes(a))
             flags.set(a, args[++i] ?? "");
+        else if (a === "--take-source-row") {
+            const v = args[++i] ?? "";
+            const m = /^([A-Za-z_][A-Za-z0-9_]*):(\S+)$/.exec(v);
+            if (!m) {
+                process.stderr.write(`export: --take-source-row is <model>:<record id>, as kit.export_conflict names the row (got ${JSON.stringify(v.slice(0, 60))})\n`);
+                return 2;
+            }
+            takeSourceRows.push({ model: m[1], id: m[2] });
+        }
         else if (a === "--key-stdin" || a === "--count-only")
             bools.add(a);
         else {
@@ -102,6 +113,11 @@ export async function exportCommand(argv) {
     const manifest = mod.manifest ?? mod.default;
     if (!manifest?.models || !manifest.importOrder) {
         process.stderr.write(`export: ${manifestPath} exports no port-schema manifest\n`);
+        return 2;
+    }
+    const unknownTake = takeSourceRows.filter((t) => !manifest.models[t.model]);
+    if (unknownTake.length) {
+        process.stderr.write(`export: --take-source-row names ${unknownTake.map((t) => t.model).join(", ")}, not a model of ${manifestPath}. Nothing was asked of Gadget.\n`);
         return 2;
     }
     const wanted = flags.get("--models")?.split(",").map((s) => s.trim()).filter(Boolean);
@@ -254,6 +270,7 @@ export async function exportCommand(argv) {
             models,
             pageSize,
             orphans,
+            ...(takeSourceRows.length ? { takeSourceRows } : {}),
             maxRows,
             maxRequests: maxRequests - 1,
             fileConcurrency: concurrency,
@@ -288,6 +305,16 @@ export async function exportCommand(argv) {
         process.stderr.write(`export: ${notSeenUnlisted} not-seen ids are not listed anywhere: no not-seen file could be written; re-run with --not-seen-file <a writable path> to list them\n`);
     for (const u of report.unappliedRedactions) {
         process.stderr.write(`export: Gadget handled ${u.topic} (shopifyGdprRequest ${u.id}, Shop ${u.shopId ?? "?"} ${u.shopDomain ?? ""}) and the Kit has not applied it: apply it through the Kit before cutover\n`);
+    }
+    for (const t of report.takenFromSource)
+        process.stderr.write(`export: ${t.model} ${t.id}: decided for the Source, Gadget's row written over the Kit's\n`);
+    const notTaken = takeSourceRows.filter((t) => !report.takenFromSource.some((x) => x.model === t.model && x.id === t.id));
+    for (const t of notTaken)
+        process.stderr.write(`export: ${t.model} ${t.id}: named by --take-source-row but not written: it had no open kit_changed conflict when this run read it (or its rows already matched)\n`);
+    if (report.kitChanged) {
+        process.stderr.write(`export: ${report.kitChanged} kit_changed row(s) (kit.export_conflict, reason kit_changed): the Kit's row differs from what the export last wrote, and Gadget's differs too. ` +
+            `Either the Kit changed it (a migration that filled a new column in its rows counts), or the export wrote it before glow-kit recorded digest columns and the model has gained a column since. ` +
+            `Compare the two rows; where Gadget's is the one to keep, run again with --take-source-row <model>:<record id> for it. A row left as it is keeps the Kit's.\n`);
     }
     if (!report.complete)
         return 1;

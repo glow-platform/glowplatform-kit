@@ -16,6 +16,16 @@ export interface ExportOptions {
     models?: string[];
     pageSize?: number;
     orphans?: "fail" | "skip";
+    /**
+     * Rows to decide for the Source (glow-platform#3532): each names a model and a record id that has an open
+     * kit_changed conflict, and this run writes the Source's row over the Kit's for it, as if the ledger matched.
+     * Someone compared the two rows and chose the Source's; a named row with no open kit_changed conflict is
+     * guarded as usual, so a wrong id changes nothing. Listed in the report's `takenFromSource`.
+     */
+    takeSourceRows?: Array<{
+        model: string;
+        id: string;
+    }>;
     /** Stop once this many source rows have been read in this run. */
     maxRows?: number;
     /** Stop once the source has made this many requests in this run. */

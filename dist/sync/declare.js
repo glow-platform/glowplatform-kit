@@ -138,6 +138,32 @@ export function resolveSync(options, opts = {}) {
         subscriptions: subs ?? null,
     };
 }
+export function backfillTopics(sync) {
+    const covered = new Set();
+    if (!sync.reconcileCron && !sync.sweepCron)
+        return covered;
+    const filtered = new Set();
+    const creates = new Map();
+    for (const model of sync.models.values()) {
+        if (model.handler)
+            continue;
+        const topics = model.query ? filtered : covered;
+        topics.add(model.topic);
+        if (model.deleteTopic)
+            topics.add(model.deleteTopic);
+        const known = KNOWN_SYNC_RESOURCES[model.name];
+        if (known?.topic === model.topic && known.connection === model.connection) {
+            creates.set(model.topic, model.topic.replace(/\/updated?$/, "/create"));
+        }
+    }
+    for (const [update, create] of creates) {
+        if (!filtered.has(update))
+            covered.add(create);
+    }
+    for (const topic of filtered)
+        covered.delete(topic);
+    return covered;
+}
 function balanced(s) {
     let depth = 0;
     for (const c of s) {

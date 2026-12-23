@@ -1,4 +1,4 @@
-import { planModel, quoteIdent, rowDigest } from "../export/rows.js";
+import { digestColumns, ledgerDigestOf, planModel, quoteIdent, rowDigest } from "../export/rows.js";
 export const BUCKETS = ["redacted", "kit_created", "kit_changed", "gadget_changed", "conflict", "kept_newer", "different"];
 export const UNEXPLAINED = new Set(["kept_newer", "different"]);
 export const EXPLAINED = new Set(BUCKETS.filter((b) => !UNEXPLAINED.has(b)));
@@ -67,6 +67,13 @@ export async function rowLedger(db, manifest, app, model, ids) {
     await db.transaction(async (tx) => {
         await tx.query(`set local timezone = 'UTC'; set local datestyle = 'ISO, YMD'; set local intervalstyle = 'postgres'; set local extra_float_digits = 1`);
         const hasConflicts = (await tx.query(`select to_regclass('kit.export_conflict') is not null as p`)).rows[0]?.p === true;
+        const hasCols = (await tx.query(`select exists (select 1 from pg_attribute where attrelid = 'kit.export_row'::regclass and attname = 'digest_columns' and not attisdropped) as p`)).rows[0]?.p === true;
+        const nowCols = digestColumns(plan);
+        const older = hasCols
+            ? (await tx.query(`select distinct digest_columns as cols from kit.export_row where app = $1 and model = $2 and digest_columns is not null and digest_columns is distinct from $3::text[]`, [app, model, nowCols])).rows
+                .map((r) => r.cols)
+                .filter((cols) => cols.length && cols.every((col) => nowCols.includes(col)))
+            : [];
         for (let i = 0; i < ids.length; i += 5000) {
             const chunk = ids.slice(i, i + 5000);
             const l = await tx.query(`select record_id, digest from kit.export_row where app = $1 and model = $2 and record_id = any($3::text[])`, [app, model, chunk]);
@@ -77,7 +84,9 @@ export async function rowLedger(db, manifest, app, model, ids) {
                 for (const r of c.rows)
                     out.get(r.record_id).conflict = r.reason;
             }
-            const d = await tx.query(`select t."id"::text as id, ${rowDigest(plan, "t")} as digest from ${quoteIdent(plan.table)} t where t."id"::text = any($1::text[])`, [chunk]);
+            const d = hasCols
+                ? await tx.query(`select t."id"::text as id, coalesce(${ledgerDigestOf(plan, "t", older)}, 'not recomputable: a column it covered was dropped') as digest from ${quoteIdent(plan.table)} t left join kit.export_row l on l.app = $2 and l.model = $3 and l.record_id = t."id"::text where t."id"::text = any($1::text[])`, [chunk, app, model])
+                : await tx.query(`select t."id"::text as id, ${rowDigest(plan, "t")} as digest from ${quoteIdent(plan.table)} t where t."id"::text = any($1::text[])`, [chunk]);
             for (const r of d.rows)
                 out.get(r.id).platformDigest = r.digest;
         }

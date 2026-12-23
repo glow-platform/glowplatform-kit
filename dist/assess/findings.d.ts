@@ -26,6 +26,11 @@ export declare const RULES: {
         readonly title: "Models convert to a Drizzle schema";
         readonly fix: "`glow-kit port-schema api/models --app <id> --types <snapshot> --out <dir>`.";
     };
+    readonly "unscoped-unique": {
+        readonly category: "script";
+        readonly title: "A field declares uniqueness across Shops";
+        readonly fix: "Confirm that a value used by one Shop should prevent another Shop from using it.";
+    };
     readonly "model-actions": {
         readonly category: "script";
         readonly title: "Action files load unchanged through the compat layer";

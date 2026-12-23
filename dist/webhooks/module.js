@@ -65,6 +65,7 @@ export function webhooksModule(opts) {
             kit.onClose(() => inbox.close());
             const processor = new Processor({
                 db: kit.db, jobs: kit.jobs, api: kit.api, logger, compat: opts.compat,
+                backfillTopics: opts.backfillTopics,
                 handlerFor: (topic) => handlerFor(topic) ?? opts.reconcileHandlers?.get(topic), admit: opts.admit,
             });
             kit.onClose(() => processor.close());

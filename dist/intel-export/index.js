@@ -14,6 +14,27 @@ export const INTEL_EXPORT_PATH = "/intel-export";
 export const INTEL_PAGE_SIZE = 250;
 export const INTEL_KEY_MIN_LENGTH = 32;
 const MAX_PAGES = 400;
+export const FEEDBACK_MESSAGE_LIMIT = 50;
+export const FEEDBACK_WINDOW_DAYS = 30;
+export const FEEDBACK_MESSAGE_MAX_CHARS = 500;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export function boundFeedback(feedback, now = Date.now()) {
+    const cutoff = now - FEEDBACK_WINDOW_DAYS * DAY_MS;
+    const contactMessages = (Array.isArray(feedback?.contactMessages) ? feedback.contactMessages : [])
+        .map((m) => ({ m, t: new Date(m?.createdAt).getTime() }))
+        .filter(({ t }) => Number.isFinite(t) && t >= cutoff)
+        .sort((a, b) => b.t - a.t)
+        .slice(0, FEEDBACK_MESSAGE_LIMIT)
+        .map(({ m, t }) => ({
+        createdAt: new Date(t).toISOString(),
+        shop: m.shop ?? null,
+        topic: m.topic ?? null,
+        message: String(m.message ?? "").slice(0, FEEDBACK_MESSAGE_MAX_CHARS),
+        status: m.status ?? "new",
+    }));
+    const rp = feedback?.reviewPrompt;
+    return { contactMessages, reviewPrompt: { accepted: rp?.accepted ?? 0, declined: rp?.declined ?? 0, dismissed: rp?.dismissed ?? 0 } };
+}
 const FIELDS = {
     name: "shopName",
     email: "email",
@@ -29,9 +50,12 @@ const DATE_FIELDS = new Set(["shopifyCreatedAt", "onboardingCompletedAt"]);
 export function validateIntelExport(options) {
     if (!options || typeof options !== "object")
         throw new Error("intelExport must be an object ({} turns the route on)");
-    const unknown = Object.keys(options).filter((k) => !["app", "featureUsage", "prepareFeatureUsage"].includes(k));
+    const unknown = Object.keys(options).filter((k) => !["app", "featureUsage", "prepareFeatureUsage", "feedback", "analytics"].includes(k));
     if (unknown.length)
-        throw new Error(`intelExport: unknown option ${unknown.map((k) => JSON.stringify(k)).join(", ")} (known: app, featureUsage, prepareFeatureUsage)`);
+        throw new Error(`intelExport: unknown option ${unknown.map((k) => JSON.stringify(k)).join(", ")} (known: app, featureUsage, prepareFeatureUsage, feedback, analytics)`);
+    for (const k of ["feedback", "analytics"])
+        if (options[k] !== undefined && typeof options[k] !== "function")
+            throw new Error(`intelExport.${k} must be a function`);
     if (options.app !== undefined && (typeof options.app !== "string" || !options.app.trim()))
         throw new Error("intelExport.app must be a non-empty string");
     if (options.prepareFeatureUsage !== undefined && typeof options.prepareFeatureUsage !== "function")
@@ -148,6 +172,27 @@ export function intelExportModule(options) {
                         page = await page.nextPage();
                     }
                     const payload = { app: appName, generatedAt: new Date().toISOString(), shops };
+                    const collect = { api: kit.api, since, logger: kit.logger };
+                    if (options.feedback) {
+                        try {
+                            payload.feedback = boundFeedback(await options.feedback(collect));
+                        }
+                        catch (err) {
+                            logger.warn({ err: err?.message }, "intel-export feedback failed; omitting feedback");
+                        }
+                    }
+                    if (options.analytics) {
+                        try {
+                            const a = await options.analytics(collect);
+                            if (a && typeof a === "object" && !Array.isArray(a))
+                                payload.analytics = a;
+                            else
+                                logger.warn("intel-export analytics answered something other than an object; omitting analytics");
+                        }
+                        catch (err) {
+                            logger.warn({ err: err?.message }, "intel-export analytics failed; omitting analytics");
+                        }
+                    }
                     return reply.code(200).send(payload);
                 }
                 catch (error) {

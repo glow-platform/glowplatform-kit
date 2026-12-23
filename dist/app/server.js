@@ -9,7 +9,7 @@ import { jobsModule } from "../jobs/module.js";
 import { cancelShopJobs } from "../jobs/shop-jobs.js";
 import { webhooksModule } from "../webhooks/module.js";
 import { upkeepSchedule } from "../webhooks/upkeep.js";
-import { resolveSync } from "../sync/declare.js";
+import { backfillTopics, resolveSync } from "../sync/declare.js";
 import { compatSyncHook, syncModule, syncSchedules } from "../sync/module.js";
 import { webhookSecrets } from "../webhooks/headers.js";
 import { resolveWebhooks, selectDoors } from "../webhooks/declare.js";
@@ -231,6 +231,7 @@ export async function buildServer(app, host, env, opts = {}) {
             webhooksModule({
                 webhooks: app.webhooks,
                 reconcileHandlers: sync?.handlers,
+                backfillTopics: syncResolved ? backfillTopics(syncResolved) : undefined,
                 mountDoors: jobsMode !== "worker",
                 compat: compat ? { runner: compat.runner, schema: compat.schema, shops: compat.shops, connectionsFor: compat.connectionsFor } : undefined,
                 admit: compat ? installStateAdmit(compat.schema) : undefined,

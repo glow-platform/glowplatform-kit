@@ -1,6 +1,6 @@
 {
   "name": "@glowplatform/kit",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "Glow Kit: the host-agnostic, Gadget-compatible App runtime for Glow Platform",
   "private": false,
   "type": "module",
@@ -160,7 +160,7 @@
   "dependencies": {
     "@babel/parser": "8.1.8",
     "@fastify/static": "^10.1.11",
-    "@shopify/shopify-api": "15.1.1",
+    "@shopify/shopify-api": "15.1.5",
     "@types/pg": "^8.23.1",
     "cron-parser": "^5.10.6",
     "drizzle-orm": "0.45.4",

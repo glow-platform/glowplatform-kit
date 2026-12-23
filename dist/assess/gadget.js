@@ -122,6 +122,7 @@ function readLiteral(text, name, file, out) {
 }
 function readModels(tree, out) {
     const models = [];
+    const unscoped = [];
     for (const file of tree.files) {
         if (!file.startsWith(MODELS_DIR) || !file.endsWith("/schema.gadget.ts"))
             continue;
@@ -154,11 +155,15 @@ function readModels(tree, out) {
         for (const [fname, def] of Object.entries(schema.fields ?? {})) {
             const fat = { file, line: lineOfKey(text, fname, Math.max(0, fieldsAt)) };
             const type = typeof def?.type === "string" ? def.type : "other";
+            const unique = def?.validations?.unique;
+            if (!namespace.length && (unique === true || (unique && typeof unique === "object" && unique.scopeByField === undefined))) {
+                unscoped.push({ model: name, field: fname, at: fat });
+            }
             const entry = {
                 name: fname,
                 type: isKnownFieldType(type) ? type : "other",
                 required: def?.validations?.required === true,
-                unique: Boolean(def?.validations?.unique),
+                unique: Boolean(unique),
             };
             if (!isKnownFieldType(type))
                 entry.source = { type };
@@ -182,6 +187,21 @@ function readModels(tree, out) {
         if (name === "user")
             out.push(finding("non-shopify-auth", `a \`user\` model${fields.some((f) => f.type === "password") ? " with a password field" : ""}`, [at]));
         models.push({ name, kind: shopifyModel ? "shopify" : "app", namespace, at, fields, actions, definition: definitionOf(schema), source: { storageKey: schema.storageKey } });
+    }
+    const scoped = new Set(["shopifyShop"]);
+    let size;
+    do {
+        size = scoped.size;
+        for (const model of models) {
+            if (model.namespace.length || scoped.has(model.name))
+                continue;
+            if (model.fields.some(({ relation }) => relation?.kind === "belongsTo" && scoped.has(relation.target)))
+                scoped.add(model.name);
+        }
+    } while (scoped.size !== size);
+    for (const { model, field, at } of unscoped) {
+        if (model !== "shopifyShop" && scoped.has(model))
+            out.push(finding("unscoped-unique", `\`${model}.${field}\``, [at]));
     }
     return models.sort((a, b) => cmp([...a.namespace, a.name].join("/"), [...b.namespace, b.name].join("/")));
 }

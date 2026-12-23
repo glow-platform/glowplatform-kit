@@ -26,6 +26,7 @@ export declare const WEBHOOKS_ENV: {
     readonly WEBHOOKS_CUTOVER: "on: mount every door webhooks.doors lists, while subscriptions move between Pub/Sub and HTTPS. Default off: only the door this environment's delivery uses (GLOW_ENV picks it).";
 };
 export interface WebhooksModuleOptions {
+    backfillTopics?: ReadonlySet<string> | undefined;
     /** Private sync routing keys, available to the processor only. */
     reconcileHandlers?: ReadonlyMap<string, ResolvedHandler> | undefined;
     webhooks: WebhooksOptions;

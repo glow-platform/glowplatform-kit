@@ -1,11 +1,11 @@
 export const LOCK_BASE = {
     "kit": {
-        "version": "0.24.0",
+        "version": "0.25.0",
         "license": "MIT",
         "dependencies": {
             "@babel/parser": "8.1.8",
             "@fastify/static": "^10.1.11",
-            "@shopify/shopify-api": "15.1.1",
+            "@shopify/shopify-api": "15.1.5",
             "@types/pg": "^8.23.1",
             "cron-parser": "^5.10.6",
             "drizzle-orm": "0.45.4",
@@ -747,9 +747,9 @@ export const LOCK_BASE = {
             "license": "MIT"
         },
         "node_modules/@shopify/shopify-api": {
-            "version": "15.1.1",
-            "resolved": "https://registry.npmjs.org/@shopify/shopify-api/-/shopify-api-15.1.1.tgz",
-            "integrity": "sha512-gFgZ5PqNOSIOxcQVaHi1lAp2ugKZ9JAseYo9b82cYj3z+WEGce+jXWX5n/cdXtRIrdbBhjcI+3dMGsBKNZ/ePQ==",
+            "version": "15.1.5",
+            "resolved": "https://registry.npmjs.org/@shopify/shopify-api/-/shopify-api-15.1.5.tgz",
+            "integrity": "sha512-4mj0SKxuSzR13B8cXRMxFGQ4EBI78FZt/ltR4q8xznrwMKQBratI3h9eWh0HAVzmrAqXm/K+rojae6boVk8zQA==",
             "license": "MIT",
             "dependencies": {
                 "@shopify/admin-api-client": "^2.0.1",

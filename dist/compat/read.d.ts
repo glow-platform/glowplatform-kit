@@ -103,6 +103,12 @@ export interface SearchSql {
     rank: string;
 }
 export declare function compileSearch(c: Compiler, model: ModelMeta, search: unknown, alias: string): SearchSql | null;
+/**
+ * A sorted read's direction with where its nulls go, as Gadget orders them (glow-kit#422): Postgres's own default,
+ * nulls last when Ascending and first when Descending. Measured on Gadget development environments: swam's compare
+ * for Descending, stockglow's `contactMessage.topic` for Ascending. Lists and relationship pages both use it.
+ */
+export declare function orderDirection(desc: boolean): string;
 export declare function findMany(ctx: ReadContext, model: ModelMeta, args?: FindArgs): Promise<Page>;
 export declare function findOne(ctx: ReadContext, model: ModelMeta, id: unknown, args?: FindArgs): Promise<Row | null>;
 export declare function findFirst(ctx: ReadContext, model: ModelMeta, args?: FindArgs): Promise<Row | null>;

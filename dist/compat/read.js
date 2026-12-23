@@ -434,6 +434,9 @@ function pageSize(value, cursor) {
         throw errors.pageSizeTooBig(n, cursor);
     return n;
 }
+export function orderDirection(desc) {
+    return desc ? "desc nulls first" : "asc nulls last";
+}
 export async function findMany(ctx, model, args = {}) {
     const plan = planSelect(ctx.schema, model, args.select, true);
     checkSelectGrants(ctx, plan);
@@ -477,7 +480,7 @@ export async function findMany(ctx, model, args = {}) {
             rows.reverse();
     }
     else {
-        const orderSql = order.map((t) => `${t.expr} ${t.desc ? "desc nulls first" : "asc nulls first"}`).join(", ");
+        const orderSql = order.map((t) => `${t.expr} ${orderDirection(t.desc)}`).join(", ");
         let start = after ? after.n + 1 : 0;
         let end = before ? before.n : Number.POSITIVE_INFINITY;
         if (backwards) {
@@ -600,7 +603,7 @@ async function loadRelation(ctx, plan, rel, rows, out) {
     const limit = rel.ref.kind === "hasOne" ? 1 : (pageSize(args.first, "first") ?? DEFAULT_PAGE_SIZE);
     const filter = compileFilter(c, childModel, args.filter, a);
     const sort = compileSort(c, childModel, args.sort, a);
-    const order = [...sort, { expr: `${a}."id"`, desc: false }].map((t) => `${t.expr} ${t.desc ? "desc nulls first" : "asc nulls first"}`).join(", ");
+    const order = [...sort, { expr: `${a}."id"`, desc: false }].map((t) => `${t.expr} ${orderDirection(t.desc)}`).join(", ");
     const text = `select * from (select ${cols}, ${parentExpr}::text as "__parent", row_number() over (partition by ${parentExpr} order by ${order}) as "__rn" ` +
         `from ${from} where ${parentExpr} = any(${c.sql.p(parentIds)}) and ${scopeSql(c, childModel, a)} and ${filter}) s where "__rn" <= ${limit + 1} order by "__parent", "__rn"`;
     checkParams(c);

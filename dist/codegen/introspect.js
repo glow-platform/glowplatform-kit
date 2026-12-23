@@ -78,6 +78,8 @@ export async function introspectApp(opts) {
                 throw new Error("input introspection exceeds 2048 types");
             const answer = await gql(endpoint, opts.key, `{ input: __type(name: ${JSON.stringify(name)}) { kind inputFields { name type { ${REF} } } enumValues { name } } }`, fetchImpl);
             const t = answer.input;
+            if (!t && name === "SessionSort" && roots.has("Session"))
+                continue;
             if (!t)
                 throw new Error(`the development environment has no input type ${name}`);
             if (t.kind === "INPUT_OBJECT")

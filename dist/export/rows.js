@@ -121,6 +121,29 @@ export function quoteIdent(id) {
 export function rowDigest(plan, alias) {
     return `md5(row(${plan.columns.map((c) => `${alias}.${q(c.column)}`).join(", ")})::text)`;
 }
+export function digestColumns(plan) {
+    return plan.columns.map((c) => c.column);
+}
+function textArray(cols) {
+    return `array[${cols.map((c) => `'${c.replace(/'/g, "''")}'`).join(", ")}]::text[]`;
+}
+export function ledgerDigestMatches(plan, alias, older = []) {
+    return `l.digest = ${ledgerDigestOf(plan, alias, older)}`;
+}
+export function ledgerDigestOf(plan, alias, older = []) {
+    const nowCols = digestColumns(plan);
+    const whens = older.map((cols) => {
+        const had = new Set(cols);
+        const added = nowCols.filter((c) => !had.has(c));
+        const digest = `md5(row(${cols.map((c) => `${alias}.${q(c)}`).join(", ")})::text)`;
+        const value = added.length ? `case when ${added.map((c) => `${alias}.${q(c)} is null`).join(" and ")} then ${digest} end` : digest;
+        return `when l.digest_columns = ${textArray(cols)} then ${value}`;
+    });
+    return `(case when l.digest_columns is null or l.digest_columns = ${textArray(nowCols)} then ${rowDigest(plan, alias)} ${whens.join(" ")} end)`;
+}
+export function digestColumnsLiteral(plan) {
+    return textArray(digestColumns(plan));
+}
 export function filesDigest(plan, alias) {
     if (!plan.files.length)
         return null;

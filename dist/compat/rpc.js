@@ -1,3 +1,4 @@
+import { compressAnswer, DEFAULT_THRESHOLD_BYTES, pickEncoding, withVary } from "../app/answer-encoding.js";
 import { serverTiming, startTiming, timed } from "../app/server-timing.js";
 import { BROWSER_ENQUEUE_MAX_RETRIES, JOB_RESULT_MAX_WAIT_MS, RPC_PATH } from "./client/wire.js";
 import { asBrowserError, errors, KitApiError } from "./errors.js";
@@ -32,7 +33,16 @@ export function mountRpc(fastify, engine, resolveShop, options = {}) {
         },
         onSend: async (request, reply, payload) => {
             reply.header("server-timing", serverTiming(request));
-            return payload;
+            const body = typeof payload === "string" ? Buffer.from(payload, "utf8") : Buffer.isBuffer(payload) ? payload : null;
+            if (!body || body.length < DEFAULT_THRESHOLD_BYTES || reply.getHeader("content-encoding"))
+                return payload;
+            reply.header("vary", withVary(reply.getHeader("vary"), "Accept-Encoding"));
+            const encoding = pickEncoding(request.headers["accept-encoding"]);
+            if (!encoding)
+                return payload;
+            reply.header("content-encoding", encoding);
+            reply.removeHeader("content-length");
+            return compressAnswer(body, encoding);
         },
     }, async (request, reply) => {
         let shopId;

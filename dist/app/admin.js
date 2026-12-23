@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import fastifyStatic from "@fastify/static";
 import { injectMountMarker } from "../health/mount-marker.js";
+import { pickEncoding, precompressed, withVary } from "./answer-encoding.js";
 import { appBridgeTagsIn, injectAppBridge, injectPreloads, openedByShopifyAdmin, planPreloads, readViteManifest } from "./admin-html.js";
 import { setFrameAncestors } from "./frame-ancestors.js";
 import { RESERVED_PATHS, RESERVED_PREFIXES } from "./routes.js";
@@ -52,11 +53,7 @@ async function buildFiles(dist) {
     return { files, compressed: siblings.length, orphans, stale };
 }
 function vary(reply, value) {
-    const current = reply.getHeader("vary");
-    const list = (Array.isArray(current) ? current.join(",") : String(current ?? "")).split(",").map((v) => v.trim()).filter(Boolean);
-    if (!list.some((v) => v.toLowerCase() === value.toLowerCase()))
-        list.push(value);
-    reply.header("vary", list.join(", "));
+    reply.header("vary", withVary(reply.getHeader("vary"), value));
 }
 function embeddedRequest(request) {
     return openedByShopifyAdmin(request.url) || String(request.headers["sec-fetch-dest"] ?? "").toLowerCase() === "iframe";
@@ -120,14 +117,19 @@ export function adminModule() {
             if (!build.compressed) {
                 kit.logger.info({ dist }, `admin: no precompressed assets (.br/.gz); add compressAssets() from ${KIT_PACKAGE}/compress to the Vite config`);
             }
+            const bodies = { page: precompressed(page), embedded: precompressed(embedded) };
             const sendIndex = (request, reply) => {
                 setFrameAncestors(request, reply);
                 vary(reply, "Sec-Fetch-Dest");
-                return reply
-                    .code(200)
-                    .header("content-type", "text/html; charset=utf-8")
-                    .header("cache-control", "no-cache")
-                    .send(embeddedRequest(request) ? embedded : page);
+                reply.code(200).header("content-type", "text/html; charset=utf-8").header("cache-control", "no-cache");
+                const chosen = embeddedRequest(request) ? bodies.embedded : bodies.page;
+                if (chosen.br || chosen.gzip)
+                    vary(reply, "Accept-Encoding");
+                const encoding = pickEncoding(request.headers["accept-encoding"]);
+                const encoded = encoding && chosen[encoding];
+                if (encoding && encoded)
+                    return reply.header("content-encoding", encoding).send(encoded);
+                return reply.send(chosen.body);
             };
             kit.fastify.setNotFoundHandler((request, reply) => {
                 if (wantsIndex(request))

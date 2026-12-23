@@ -21,6 +21,7 @@ export interface ProcessorDeps {
     api: KitApi;
     logger: Logger;
     compat?: ProcessorCompat | undefined;
+    backfillTopics?: ReadonlySet<string> | undefined;
     handlerFor(topic: string): ResolvedHandler | undefined;
     /** glow-platform#85: a claimed row this refuses is marked ignored, its handler not run. */
     admit?: AdmitFn | undefined;

@@ -45,7 +45,49 @@ export interface IntelExportPayload {
     /** ISO 8601. */
     generatedAt: string;
     shops: IntelShopRecord[];
+    /** From the `feedback` option, bounded (absent without it, or when it failed). */
+    feedback?: IntelFeedback;
+    /** From the `analytics` option, as it answered (absent without it, or when it failed). */
+    analytics?: Record<string, unknown>;
 }
+/** One contact-widget message, as Glow Intel reads it. */
+export interface IntelContactMessage {
+    /** ISO 8601. */
+    createdAt: string;
+    /** myshopifyDomain, or null when the message is not linked to a Shop. */
+    shop: string | null;
+    topic: string | null;
+    /** At most FEEDBACK_MESSAGE_MAX_CHARS. */
+    message: string;
+    /** new | read | replied */
+    status: string;
+}
+/** Review-prompt decisions, as counts. */
+export interface IntelReviewPromptTally {
+    accepted: number;
+    declined: number;
+    dismissed: number;
+}
+export interface IntelFeedback {
+    contactMessages: IntelContactMessage[];
+    reviewPrompt: IntelReviewPromptTally;
+}
+/** What `feedback` and `analytics` are called with: once per authenticated request. */
+export interface IntelCollectContext {
+    /** The backend api (unscoped). */
+    api: KitApi;
+    /** The request's `?since=` if the caller sent one. */
+    since: string | undefined;
+    logger: KitContext["logger"];
+}
+/** The newest this many messages are sent, as glow-shared's handler does. */
+export declare const FEEDBACK_MESSAGE_LIMIT = 50;
+/** Messages older than this many days are not sent. */
+export declare const FEEDBACK_WINDOW_DAYS = 30;
+/** Each message is cut to this many characters. */
+export declare const FEEDBACK_MESSAGE_MAX_CHARS = 500;
+/** The feedback contract, whatever the App's callback answered: glow-shared's boundFeedback, to the letter. */
+export declare function boundFeedback(feedback: Partial<IntelFeedback> | null | undefined, now?: number): IntelFeedback;
 /** One Shop the Kit read, as `featureUsage` gets it. */
 export interface IntelShop {
     /** The shopifyShop row id, as a string (the key `featureUsage` answers by). */
@@ -74,6 +116,18 @@ export interface IntelExportOptions {
      * the keys stable. A throw fails the export (500), never a partial reply.
      */
     featureUsage?: (ctx: IntelFeatureUsageContext) => Map<string, Record<string, unknown>> | Record<string, Record<string, unknown>> | Promise<Map<string, Record<string, unknown>> | Record<string, Record<string, unknown>>>;
+    /**
+     * Merchant feedback for the reply's `feedback` key (glow-kit#433): glow-shared's `collectStandardFeedback` as it is,
+     * or the App's own. Called once per request. The Kit keeps the newest FEEDBACK_MESSAGE_LIMIT messages of the last
+     * FEEDBACK_WINDOW_DAYS, each cut to FEEDBACK_MESSAGE_MAX_CHARS. A throw leaves the key out and the Shops are still
+     * sent, as glow-shared's handler does. Without it the key is absent.
+     */
+    feedback?: (ctx: IntelCollectContext) => Partial<IntelFeedback> | Promise<Partial<IntelFeedback>>;
+    /**
+     * The admin-usage summary for the reply's `analytics` key (glow-kit#433): glow-shared's `collectStandardAnalytics`
+     * as it is, or the App's own object. Sent as it answers; a throw, or anything but a plain object, leaves the key out.
+     */
+    analytics?: (ctx: IntelCollectContext) => Record<string, unknown> | Promise<Record<string, unknown>>;
 }
 export declare function validateIntelExport(options: IntelExportOptions): void;
 /** Constant-time key check: both sides are hashed first, so the length of the key is not leaked either. */

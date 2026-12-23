@@ -4,6 +4,61 @@ Versions before 0.8.3 are described in their commit messages; this file starts a
 
 ## Unreleased
 
+## 0.25.0 (2026-12-22)
+
+A minor release, because it changes what an App reads: an `Ascending` sort on a field that can be null now puts the
+rows with no value last, as Gadget does, so a first page or a `findFirst` can return different rows. It also adds
+options to `intelExport` and to the export. The only schema change is one column on the export's own ledger, which the
+next export adds by itself.
+
+- **A webhook for a Shop that has never opened the App no longer ends as a dead letter when the first sync will read
+  the record**. Creating one product alerted three times for a Shop with no `shopifyShop` row. After the same
+  15-minute hold, such a delivery now ends `ignored`, with one `info` line and no alert. It covers the update and
+  delete topics of every model in `sync.models`, and the create topic of the resources the Kit knows, such as
+  `products/create` and `inventory_items/create`. Deliveries still end `dead` for a filtered listing (`query`), for an
+  App with both `reconcileCron` and `sweepCron` off, for a topic outside sync and for the compliance topics. Existing
+  dead letters are not touched.
+- **The OAuth fallback's `@shopify/shopify-api` is 15.1.5** (was 15.1.1), the patch release for Shopify's security
+  advisories of 2026-12-17. The pin stays exact. Two 15.1.5 changes can reach an App on the OAuth fallback: its
+  `auth.callback` now throws `InvalidOAuthError` when the callback URL repeats a query parameter, and it validates the
+  HMAC against the same query values it reads `shop` and `code` from. The Kit uses nothing else from the library
+  (no webhook, app proxy or REST helper), so the rest of the 15.1.5 hardening does not apply to it. The App template's
+  lock base is regenerated.
+- **An export after a migration no longer refuses rows the App never changed**. The ledger
+  digest covered every column the model imported, so once a migration added a column every row exported before it
+  read as changed in the Kit, and where Gadget held a value in the new column it was refused as `kit_changed`. The
+  ledger now records the columns each digest covered (`kit.export_row.digest_columns`, added on the next export) and
+  compares over them, where the added columns are still empty on both sides (a migration that fills one, by default
+  or backfill, leaves those rows `kit_changed`, to be decided). A `kit_changed` row can now be decided for the Source: `--take-source-row <model>:<record id>`
+  (`takeSourceRows` in code) writes Gadget's row on that pass, and the report counts `kitChanged` and lists
+  `takenFromSource`. **Rows exported by Kit 0.24 or earlier carry no column list**: after a migration they still read
+  as `kit_changed` and are decided that way.
+- **`intelExport` can send `feedback` and `analytics`**. glow-shared's hand-written `/intel-export` sent both,
+  and Glow Intel reads them, but the Kit's built-in route sent neither, so an App that moved to it would have stopped.
+  The new `feedback` and `analytics` options take glow-shared's `collectStandardFeedback` and
+  `collectStandardAnalytics` as they are. `feedback` is bounded as glow-shared bounded it (50 messages, 30 days, 500
+  characters each), and a callback that fails leaves only its key out. An App that declares neither is unchanged.
+- **The admin page and large `/_kit/rpc` answers are sent compressed**. Only the admin's built assets were
+  compressed (at build time). Now the page's two bodies, with App Bridge and without, are compressed once at
+  start, so serving them costs no CPU per request. An `/_kit/rpc` answer of at least 1 KiB is compressed per request
+  (brotli at quality 4, or gzip) for a client that accepts it. Browsers and Node's `fetch` decode both on their own,
+  so no App or caller changes. Smaller answers, and clients that accept no encoding, get the bytes as before.
+- **An `Ascending` sort puts nulls last, as Gadget does**. The compat reads ordered `asc nulls first`; a read
+  against a Gadget development environment (stockglow, `contactMessage.topic`, three rows of four with no value)
+  answered them last. With 0.23.0's `Descending` (nulls first) the Kit now orders as Postgres does by default, in
+  lists and relationship pages alike. **Every App's sort can change when it picks up this release**: an `Ascending`
+  read on a field that can be null, whose nulls are not filtered out, now answers the rows with a value first, so its
+  first page and `findFirst` can return different rows than before (the same rows Gadget returns).
+- **`glow-kit assess` names fields declared unique across Shops**. A table-wide unique rule on a model that
+  belongs to a Shop stops a second Shop from storing the same value. The assessment lists each one with its place in
+  the schema and asks whether it is meant. It is advice: the verdict and the exit code do not change. The porting
+  playbook has an entry for it.
+- **`glow-kit introspect-types --include-inputs` accepts a session model that can be filtered but not sorted**.
+  Gadget gives some Apps a `SessionFilter` and no `SessionSort`, and the command stopped on the missing one. Any other
+  missing input still fails.
+- **Tests only:** the compare's tests cover a record that goes missing from one Shop's session, and the mount
+  marker's tests no longer depend on a fixed wait, which failed on a busy machine.
+
 ## 0.24.0 (2026-12-20)
 
 A minor release: `glow-kit export` changes what it does with no limit flag. An App that passes `--max-rows` and

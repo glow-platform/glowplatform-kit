@@ -170,6 +170,26 @@ report for warnings.
 **Verify.** `check-types` reports 0 mismatches, and the App's tests read and
 write every model they did on Gadget.
 
+### `unscoped-unique`
+
+**Find it.** `glow-kit assess` names the field and its schema file. The model
+has a direct or indirect `belongsTo` path to `shopifyShop`.
+
+**On Gadget.** The field declares a unique validation without a
+`scopeByField`. The Shop relation alone does not scope that rule.
+
+**On the Kit.** For supported columns, `port-schema` generates a table-wide
+unique index. Two Shops cannot use the same value. The advisory changes
+neither the schema nor the assessment verdict.
+
+**Fix.** Confirm whether the value must be unique across all Shops. Keep
+the rule if so. If each Shop needs its own values, agree on the scope with
+the App owner before changing the schema.
+
+**Verify.** Inspect the index in `db/schema.ts`. In a local test, try the
+same value twice in one Shop and then in a second Shop. The first duplicate
+must fail. The second Shop should succeed only for per-Shop uniqueness.
+
 ### `model-actions`
 
 **Find it.** Assess counts `api/models/<model>/actions/*` and `api/actions/*`.

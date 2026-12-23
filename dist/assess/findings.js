@@ -1,6 +1,7 @@
 export const FRONT_DOOR_MS = 100_000;
 export const RULES = {
     models: { category: "script", title: "Models convert to a Drizzle schema", fix: "`glow-kit port-schema api/models --app <id> --types <snapshot> --out <dir>`." },
+    "unscoped-unique": { category: "script", title: "A field declares uniqueness across Shops", fix: "Confirm that a value used by one Shop should prevent another Shop from using it." },
     "model-actions": { category: "script", title: "Action files load unchanged through the compat layer", fix: "None: `api/models/<model>/actions/*` and `api/actions/*` load as they are." },
     schedules: { category: "script", title: "Schedules become Kit schedules", fix: "`fromGadgetScheduler(action, options.triggers.scheduler)` in `defineApp({ jobs: { schedules } })`." },
     routes: { category: "script", title: "Routes load unchanged", fix: "None: `api/routes` files load by the same names." },

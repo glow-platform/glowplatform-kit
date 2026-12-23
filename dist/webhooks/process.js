@@ -144,9 +144,12 @@ export class Processor {
                 return this.#dead(row, message, logger, "webhook handler failed with an error no retry can change: marked dead", error, error);
             }
             if (error instanceof UpsertError && error.noShop && this.#d.jobs.now() - Number(row.queued_ms) >= NO_SHOP_HOLD_MS) {
-                if (row.topic === SHOP_UPDATE_TOPIC) {
+                const installReads = row.topic === SHOP_UPDATE_TOPIC;
+                if (installReads || (!COMPLIANCE_TOPICS.includes(row.topic) && this.#d.backfillTopics?.has(row.topic))) {
                     await db.query(`update kit.webhook_inbox set status = 'ignored', last_error = $3, processed_at = $2, updated_at = $2 where id = $1 and status = 'received'`, [row.id, this.#now(), message]);
-                    logger.info("no shopifyShop row after the hold; the install reads shop fields itself");
+                    logger.info(installReads
+                        ? "no shopifyShop row after the hold; the install reads shop fields itself"
+                        : "no shopifyShop row after the hold; the first sync reads this model");
                     return "ignored";
                 }
                 return this.#dead(row, message, logger, "the Shop still has no shopifyShop row after the hold: marked dead", error, error);

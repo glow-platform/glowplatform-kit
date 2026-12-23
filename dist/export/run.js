@@ -1,6 +1,6 @@
 import { CopyStopped, copyPage, kitShopIdFor, planFiles, rawFile, shopIdFor, URL_REFRESH_MARGIN_MS } from "./files.js";
 import { redactedRows, redactedShopIds, redactionOf, shopRedactedForFile, shopRootOf, unappliedGadgetRedactions } from "./redaction.js";
-import { castOf, columnValue, ExportPlanError, filesDigest, planModel, quoteIdent as q, rowDigest } from "./rows.js";
+import { castOf, columnValue, digestColumns, digestColumnsLiteral, ExportPlanError, filesDigest, ledgerDigestMatches, planModel, quoteIdent as q, rowDigest } from "./rows.js";
 import { ensureExportSchema } from "./schema.js";
 import { refuseDuplicateShopDomains } from "./shop-domains.js";
 import { NO_COST_BASIS } from "./types.js";
@@ -164,6 +164,8 @@ export async function runExport(opts) {
             gadget: { requests: 0, dbReads: 0, ...costOf(source, 0, 0) },
             conflicts: 0,
             kitDeleted: 0,
+            kitChanged: 0,
+            takenFromSource: [],
             redacted: 0,
             notSeen: 0,
             filesUnscoped: 0,
@@ -211,6 +213,8 @@ export async function runExport(opts) {
         report.gadget = { requests: made(), dbReads, ...costOf(source, made(), dbReads) };
         report.conflicts = report.models.reduce((n, m) => n + m.conflicts, 0);
         report.kitDeleted = report.models.reduce((n, m) => n + m.kitDeleted, 0);
+        report.kitChanged = report.models.reduce((n, m) => n + m.kitChanged, 0);
+        report.takenFromSource = report.models.flatMap((m) => m.takenFromSource.map((id) => ({ model: m.model, id })));
         report.redacted = report.models.reduce((n, m) => n + m.redacted, 0);
         report.notSeen = report.models.reduce((n, m) => n + (m.notSeen ?? 0), 0);
         report.filesUnscoped = report.models.reduce((n, m) => n + m.files.unscoped, 0);
@@ -243,6 +247,8 @@ async function exportModel(opts, plan, pass, run, countRows) {
         keptNewer: 0,
         conflicts: 0,
         kitDeleted: 0,
+        kitChanged: 0,
+        takenFromSource: [],
         redacted: 0,
         notSeen: null,
         orphans: 0,
@@ -285,6 +291,12 @@ async function exportModel(opts, plan, pass, run, countRows) {
     let after = state.cursor;
     let done = state.done;
     const rowGuard = guardOf(plan);
+    const nowCols = digestColumns(plan);
+    const planned = new Set(nowCols);
+    const olderCols = (await db.query(`select distinct digest_columns as cols from kit.export_row where app = $1 and model = $2 and digest_columns is not null and digest_columns is distinct from $3::text[]`, [app, plan.model, nowCols])).rows
+        .map((r) => r.cols)
+        .filter((cols) => cols.length && cols.every((c) => planned.has(c)));
+    const takeIds = [...new Set((opts.takeSourceRows ?? []).filter((t) => t.model === plan.model).map((t) => String(t.id)))];
     const redaction = await redactionOf(db, manifest, plan, opts.redaction);
     while (!done) {
         guard();
@@ -309,7 +321,7 @@ async function exportModel(opts, plan, pass, run, countRows) {
             const live = rows.filter((r) => !redacted.has(String(r.id)) && !kitDeleted.has(String(r.id)));
             const orphans = [];
             const keep = [];
-            const up = { inserted: 0, updated: 0, unchanged: 0, keptNewer: 0, ok: [], conflicts: [], filesKept: [] };
+            const up = { inserted: 0, updated: 0, unchanged: 0, keptNewer: 0, ok: [], conflicts: [], filesKept: [], taken: [] };
             const unsettled = new Set(live.map((r) => String(r.id)));
             const upserted = new Set();
             for (let batch = live; batch.length;) {
@@ -325,10 +337,11 @@ async function exportModel(opts, plan, pass, run, countRows) {
                 orphans.push(...roundOrphans);
                 if (roundOrphans.length && (opts.orphans ?? "fail") === "fail")
                     break;
-                const out = await upsertRows(tx, { app, plan, info, guard: rowGuard, shopifyId: !info.serial && manifest.models[plan.model]?.shopify === true }, roundKeep);
+                const out = await upsertRows(tx, { app, plan, info, guard: rowGuard, shopifyId: !info.serial && manifest.models[plan.model]?.shopify === true, olderCols, takeIds }, roundKeep);
                 for (const k of ["inserted", "updated", "unchanged", "keptNewer"])
                     up[k] += out[k];
                 up.ok.push(...out.ok);
+                up.taken.push(...out.taken);
                 up.conflicts.push(...out.conflicts);
                 up.filesKept.push(...out.filesKept);
                 keep.push(...roundKeep);
@@ -373,9 +386,9 @@ async function exportModel(opts, plan, pass, run, countRows) {
                 await tx.query(`delete from kit.export_conflict where app = $1 and model = $2 and record_id = any($3::text[])`, [app, plan.model, settled]);
             if (up.ok.length) {
                 const files = filesDigest(plan, "t");
-                await tx.query(`update kit.export_row l set digest = d.digest${files ? ", files = coalesce(l.files, d.files)" : ""}
+                await tx.query(`update kit.export_row l set digest = d.digest, digest_columns = ${digestColumnsLiteral(plan)}${files ? ", files = coalesce(l.files, d.files)" : ""}
              from (select t."id"::text as id, ${rowDigest(plan, "t")} as digest${files ? `, ${files} as files` : ""} from ${q(plan.table)} t where t."id" = any($3::${idType}[])) d
-            where l.app = $1 and l.model = $2 and l.record_id = d.id and (l.digest is distinct from d.digest${files ? " or l.files is null" : ""})`, [app, plan.model, up.ok]);
+            where l.app = $1 and l.model = $2 and l.record_id = d.id and (l.digest is distinct from d.digest or l.digest_columns is distinct from ${digestColumnsLiteral(plan)}${files ? " or l.files is null" : ""})`, [app, plan.model, up.ok]);
             }
             for (const c of up.conflicts) {
                 await tx.query(`insert into kit.export_conflict (app, model, record_id, reason, pass) values ($1, $2, $3, $4, $5)
@@ -408,6 +421,8 @@ async function exportModel(opts, plan, pass, run, countRows) {
         report.keptNewer += counts.keptNewer;
         report.conflicts += counts.conflicts.length;
         report.kitDeleted += counts.conflicts.filter((c) => c.reason === "kit_deleted").length;
+        report.kitChanged += counts.conflicts.filter((c) => c.reason === "kit_changed").length;
+        report.takenFromSource.push(...counts.taken);
         report.redacted += counts.redacted;
         report.orphans += counts.orphans;
         opts.onEvent?.({ type: "page", model: plan.model, page: report.pages, rows: page.rows.length, inserted: counts.inserted, updated: counts.updated, unchanged: counts.unchanged });
@@ -578,7 +593,7 @@ function guardOf(plan) {
 }
 async function upsertRows(tx, ctx, rows) {
     const { plan, info, guard } = ctx;
-    const result = { inserted: 0, updated: 0, unchanged: 0, keptNewer: 0, ok: [], conflicts: [], filesKept: [] };
+    const result = { inserted: 0, updated: 0, unchanged: 0, keptNewer: 0, ok: [], conflicts: [], filesKept: [], taken: [] };
     if (!rows.length)
         return result;
     const cols = plan.columns;
@@ -594,7 +609,9 @@ async function upsertRows(tx, ctx, rows) {
         const f = filesDigest(plan, alias);
         return f ? ` and l.files is not distinct from ${f}` : "";
     };
-    const kitSame = (alias) => ledger(alias, `l.digest = ${rowDigest(plan, alias)}${kitFilesSame(alias)}`);
+    const digestSame = (alias) => ledgerDigestMatches(plan, alias, ctx.olderCols);
+    const kitSame = (alias) => ledger(alias, `${digestSame(alias)}${kitFilesSame(alias)}`);
+    const taken = (alias) => `(${alias}."id"::text = any($3::text[]) and exists (select 1 from kit.export_conflict c where c.app = $1::text and c.model = $2::text and c.record_id = ${alias}."id"::text and c.reason = 'kit_changed'))`;
     const eFiles = filesDigest(plan, "e");
     const kitFiles = eFiles ? ledger("e", `l.digest is not null and l.files is distinct from ${eFiles}`) : "false";
     let allowed;
@@ -603,11 +620,11 @@ async function upsertRows(tx, ctx, rows) {
         const ver = q(guard.version.column);
         const owner = guard.owner ? q(guard.owner.column) : undefined;
         const sameShop = owner ? `t.${owner} is not distinct from excluded.${owner}` : "true";
-        allowed = `${sameShop} and (t.${ver} < excluded.${ver} or ((t.${ver} is null or excluded.${ver} is null or t.${ver} = excluded.${ver}) and ${kitSame("t")}))`;
+        allowed = `${sameShop} and (${taken("t")} or t.${ver} < excluded.${ver} or ((t.${ver} is null or excluded.${ver} is null or t.${ver} = excluded.${ver}) and ${kitSame("t")}))`;
         versionWhy = `coalesce(e.${ver} > v.${ver}, false) as kit_newer, ${owner ? `e.${owner} is distinct from v.${owner}` : "false"} as other_shop`;
     }
     else {
-        allowed = kitSame("t");
+        allowed = `(${taken("t")} or ${kitSame("t")})`;
     }
     let sameShopAs = "false";
     if (ctx.shopifyId) {
@@ -619,7 +636,7 @@ async function upsertRows(tx, ctx, rows) {
     const per = Math.max(1, Math.floor(MAX_PARAMS / cols.length));
     for (let start = 0; start < rows.length; start += per) {
         const chunk = rows.slice(start, start + per);
-        const params = [ctx.app, plan.model];
+        const params = [ctx.app, plan.model, ctx.takeIds ?? []];
         const tuples = chunk.map((row) => {
             const slots = cols.map((c, i) => {
                 let v;
@@ -638,7 +655,7 @@ async function upsertRows(tx, ctx, rows) {
         const sql = `with v (${names.join(", ")}) as (values ${tuples.join(", ")}), ` +
             `w as (insert into ${table} as t (${names.join(", ")}) select ${names.join(", ")} from v where ${insertable} on conflict ("id") ${set} returning t."id", (xmax = 0) as inserted) ` +
             `select v."id"::text as id, (w."id" is not null) as written, coalesce(w.inserted, false) as inserted, (e."id" is null) as missing, ` +
-            `${differs("e", "v")} as differs, ${kitFiles} as kit_files, ${tracked("v")} as tracked, ${known("v")} as known, ${ledger("v", `l.digest = ${rowDigest(plan, "v")}`)} as gadget_same, ${versionWhy}, ${sameShopAs} as same_shop ` +
+            `${differs("e", "v")} as differs, ${kitFiles} as kit_files, ${tracked("v")} as tracked, ${known("v")} as known, ${ledger("v", digestSame("v"))} as gadget_same, ${versionWhy}, ${sameShopAs} as same_shop, ${taken("v")} as taken ` +
             `from v left join w on w."id" = v."id" left join ${table} e on e."id" = v."id"`;
         let res;
         try {
@@ -657,6 +674,8 @@ async function upsertRows(tx, ctx, rows) {
                 else
                     result.updated++;
                 result.ok.push(r.id);
+                if (r.taken)
+                    result.taken.push(r.id);
             }
             else if (r.missing) {
                 result.conflicts.push({ id: r.id, reason: r.known ? "kit_deleted" : "id_collision" });

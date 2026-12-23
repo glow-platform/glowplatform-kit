@@ -96,6 +96,13 @@ export interface ModelReport {
     /** Of `conflicts`, the rows the Kit deleted since the export wrote them: not re-inserted. */
     kitDeleted: number;
     /**
+     * Of `conflicts`, the kit_changed rows: compare each with Gadget's, and take Gadget's with `takeSourceRows`
+     * (the CLI's --take-source-row) where it is the right one (glow-platform#3532).
+     */
+    kitChanged: number;
+    /** Rows written over the Kit's because they were decided for the Source (`takeSourceRows`), by record id. */
+    takenFromSource: string[];
+    /**
      * Gadget rows the Kit redacted (kit.gdpr_requests), skipped: never written,
      * never counted as conflicts. A shop/redact Shop's rows (all of them while
      * the Shop is not installed again; after a reinstall, those Gadget created
@@ -178,6 +185,13 @@ export interface ExportReport {
     conflicts: number;
     /** Of those, the rows the Kit deleted (sum of the models' `kitDeleted`). */
     kitDeleted: number;
+    /** Of those, the kit_changed rows (sum of the models' `kitChanged`). */
+    kitChanged: number;
+    /** The rows written for the Source this run (`takeSourceRows`). */
+    takenFromSource: Array<{
+        model: string;
+        id: string;
+    }>;
     /** Rows of shop/redact-purged Shops skipped (sum of the models' `redacted`). */
     redacted: number;
     /** The finished models' not-seen counts, summed. */

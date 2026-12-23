@@ -153,6 +153,8 @@ export declare function resolveSync(options: SyncOptions, opts?: {
     webhooks?: ResolvedWebhooks | null;
     appId?: string;
 }): ResolvedSync;
+/** Only an automatic, unfiltered first sync can replace a missed delivery. */
+export declare function backfillTopics(sync: ResolvedSync): ReadonlySet<string>;
 /** Whether a selection names `field` at its top level (`createdAt` in "title createdAt", not in "seo { createdAt }"). */
 export declare function selectsField(fields: string, field: string): boolean;
 /** gid://shopify/Product/123 → "123" (null when the id is not a Shopify gid). */
