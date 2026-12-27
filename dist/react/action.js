@@ -21,13 +21,17 @@ function refOf(action, hook) {
         throw new Error(`${hook} needs an action from the browser api, such as api.widget.update or api.syncProducts`);
     return ref;
 }
+const EMPTY = { data: null, fetching: false, error: undefined, stale: false };
 function useRunner(action, hook, options) {
     const ref = refOf(action, hook);
     if (hook === "useAction" && ref.kind !== "model")
         throw new Error("useAction takes a model action (api.widget.update); use useGlobalAction for a global action");
     if (hook === "useGlobalAction" && ref.kind !== "global")
         throw new Error("useGlobalAction takes a global action (api.syncProducts); use useAction for a model action");
-    const [state, setState] = useState({ data: null, fetching: false, error: undefined, stale: false });
+    const client = ref.client;
+    const [state, setState] = useState({ client, result: EMPTY });
+    const currentClient = useRef(client);
+    currentClient.current = client;
     const mounted = useRef(true);
     const latest = useRef(0);
     useEffect(() => void checkReactVersions(), []);
@@ -39,9 +43,10 @@ function useRunner(action, hook, options) {
     }, []);
     const select = options?.select;
     const run = useCallback(async (variables) => {
-        const mine = ++latest.current;
-        if (mounted.current)
-            setState((s) => ({ ...s, fetching: true, error: undefined }));
+        const shown = currentClient.current === client;
+        const mine = shown ? ++latest.current : -1;
+        if (mounted.current && shown)
+            setState((s) => ({ client, result: { ...(s.client === client ? s.result : EMPTY), fetching: true, error: undefined } }));
         let result;
         try {
             const { id, params } = splitVariables(ref, variables);
@@ -52,10 +57,10 @@ function useRunner(action, hook, options) {
             result = { data: null, fetching: false, error: clientError(error), stale: false };
         }
         if (mounted.current && latest.current === mine)
-            setState(result);
+            setState({ client, result });
         return result;
     }, [action, select && JSON.stringify(select)]);
-    return [state, run];
+    return [state.client === client ? state.result : EMPTY, run];
 }
 export function useAction(action, options) {
     return useRunner(action, "useAction", options);

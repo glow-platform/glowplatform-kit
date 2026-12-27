@@ -1,7 +1,7 @@
 import { type ClientOptions } from "./facade.js";
 import { type HttpTransportOptions } from "./http.js";
 import { type EnqueuePolling } from "./enqueue.js";
-export { createClient, pluralOf, ACTION_REF, LIVE_INTERVAL_MS } from "./facade.js";
+export { createClient, pluralOf, ACTION_REF, LIVE_INTERVAL_MS, SHARED_READS } from "./facade.js";
 export type { ActionRef, ClientOptions } from "./facade.js";
 export { httpTransport } from "./http.js";
 export { browserEnqueue, ENQUEUE_POLL_RETRIES, ENQUEUE_POLL_RETRY_PAUSE_MS } from "./enqueue.js";

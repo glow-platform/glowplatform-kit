@@ -71,6 +71,16 @@ function tokenSetOf(row, shop) {
 function needsGadgetSet(info) {
     return !info || (info.source === "import" && info.status === "active");
 }
+async function redactedShops(db, shops) {
+    if (!shops.length)
+        return new Map();
+    const present = await db.query(`select to_regclass('kit.gdpr_requests') is not null as present`);
+    if (present.rows[0]?.present !== true)
+        return new Map();
+    const { rows } = await db.query(`select lower(shop_domain) as shop, bool_or(status = 'done') as done from kit.gdpr_requests
+      where topic = 'shop/redact' and status <> 'refused' and lower(shop_domain) = any($1::text[]) group by 1`, [shops]);
+    return new Map(rows.map((r) => [r.shop, { done: r.done }]));
+}
 export async function runTokenHandover(o) {
     if (o.environment !== "development" && o.repointed !== true) {
         throw new HandoverError("gate", "not_repointed", `refusing: environment ${JSON.stringify(o.environment.slice(0, 40))} is not development and the caller has not repointed the Shopify App at the Kit; nothing was called`);
@@ -131,16 +141,25 @@ export async function runTokenHandover(o) {
             say(`handover: ${w}: not found: ${o.tokens.label} lists no such Shop and the Kit holds no token for it`);
     }
     const known = await states.all();
+    const redacted = await redactedShops(o.db, found.map((f) => f.shop));
     const todo = [];
+    let verified = 0;
     for (const f of found) {
         if (known.get(f.shop)?.state === "verified") {
             reports.push({ shop: f.shop, state: "skipped", skipped: "verified" });
+            verified++;
+            continue;
+        }
+        const redact = redacted.get(f.shop);
+        if (redact && !(await o.auth.info(f.shop))) {
+            reports.push({ shop: f.shop, state: "skipped", skipped: "redacted" });
+            say(`handover: ${f.shop}: ${redact.done ? "its data was erased (shop/redact)" : "a shop/redact of it has not finished"} and the Kit holds no token for it; skipped`);
             continue;
         }
         await states.seen(f.shop, f.id);
         todo.push(f);
     }
-    say(`handover: ${found.length} installed Shop(s) in ${o.tokens.label}; ${todo.length} to do, ${found.length - todo.length} already verified`);
+    say(`handover: ${found.length} installed Shop(s) in ${o.tokens.label}; ${todo.length} to do, ${verified} already verified`);
     for (let i = 0; i < todo.length; i += batch) {
         const chunk = todo.slice(i, i + batch);
         const infos = new Map();

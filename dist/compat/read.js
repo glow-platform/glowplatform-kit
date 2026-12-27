@@ -407,11 +407,16 @@ export function compileSearch(c, model, search, alias) {
     const cols = [...model.columns.values()].filter((col) => TEXT_TYPES.has(col.gadgetType) && col.searchable !== false && col.pg === "text");
     if (!cols.length)
         return { where: "false", rank: "0" };
-    const tokens = cols.map((col) => `regexp_split_to_array(lower(coalesce(${alias}."${col.column}", '')), '[[:space:]-]+')`);
+    const texts = cols.map((col) => `lower(coalesce(${alias}."${col.column}", ''))`);
     const conds = words.map((w, i) => {
         const last = i === words.length - 1;
         const p = last ? c.sql.p(`${escapeLike(w)}%`) : c.sql.p(w);
-        return `(${tokens.map((t) => (last ? `exists (select 1 from unnest(${t}) tok where tok like ${p})` : `${p} = any(${t})`)).join(" or ")})`;
+        const part = c.sql.p(`%${escapeLike(w)}%`);
+        const has = texts.map((t) => {
+            const words = `regexp_split_to_array(${t}, '[[:space:]-]+')`;
+            return `(${t} like ${part} and ${last ? `exists (select 1 from unnest(${words}) tok where tok like ${p})` : `${p} = any(${words})`})`;
+        });
+        return `(${has.join(" or ")})`;
     });
     return { where: `(${conds.join(" or ")})`, rank: conds.map((x) => `(case when ${x} then 1 else 0 end)`).join(" + ") };
 }

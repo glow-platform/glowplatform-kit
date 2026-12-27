@@ -16,6 +16,7 @@ export function testAdminUrl(env = process.env) {
 }
 async function withAdmin(adminUrl, fn) {
     const client = new pg.Client({ connectionString: adminUrl, connectionTimeoutMillis: 5_000 });
+    client.on("error", () => { });
     await client.connect();
     try {
         return await fn(client);
@@ -66,6 +67,7 @@ export async function createTestDatabase(opts = {}) {
         unblock: () => withAdmin(adminUrl, async (c) => void (await c.query(`alter database ${ident(name)} allow_connections true`))),
         sql: async (text, params) => {
             const client = new pg.Client({ connectionString: url });
+            client.on("error", () => { });
             await client.connect();
             try {
                 return (await client.query(text, params)).rows;

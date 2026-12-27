@@ -44,7 +44,7 @@ export async function checkLinksCommand(args) {
     const env = oneOffEnv(process.env);
     const adapter = pickAdapter(env.GLOW_ADAPTER);
     const ctx = { appId: flags.get("--kit-app") ?? "export-check-links", release: releaseOf(env), env };
-    const db = await createDatabase(adapter, ctx, redactLogger(adapter.createLogger(ctx)));
+    const db = await createDatabase(adapter, ctx, redactLogger(adapter.createLogger({ ...ctx, logTo: "stderr" })));
     try {
         const limit = Number(limitText);
         const links = await checkLinks(db, manifest, { ...(models ? { models } : {}), limit });

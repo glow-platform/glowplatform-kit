@@ -2,10 +2,15 @@ import { type Transport } from "./wire.js";
 export declare const ACTION_REF: unique symbol;
 /** On a model manager: its `liveIntervalMs` (default 2000), which the React hooks poll `live: true` reads at. */
 export declare const LIVE_INTERVAL_MS: unique symbol;
+/** On a model manager: the same manager, whose identical reads sent at the same moment are one request (the React hooks read through it). */
+export declare const SHARED_READS: unique symbol;
 /** What `api.enqueue(action, …)` learns from the function it is handed. */
-export type ActionRef = {
+export type ActionRef = 
+/** `client` (not enumerable, on both kinds) is one object per api object: the React hooks tell two Shops' apis apart by it. */
+{
     kind: "global";
     action: string;
+    client?: object;
 }
 /** `manager` (not enumerable) is the model's `api.<model>`, which #7's `useActionForm({ findBy })` reads the record through. */
  | {
@@ -13,6 +18,7 @@ export type ActionRef = {
     model: string;
     action: string;
     manager?: Record<string, any>;
+    client?: object;
 };
 export interface ClientOptions {
     /** `live: true` reads poll at this interval (ms). Default 2000. Gadget pushes over a websocket; the Kit polls (README). */

@@ -97,6 +97,7 @@ export class Inbox {
         const now = jobs.now();
         const at = new Date(now).toISOString();
         const payload = w.payload.includes("\\u0000") ? w.payload.replace(NUL_ESCAPE, "$1") : w.payload;
+        let committing;
         try {
             const result = await db.transaction(async (tx) => {
                 const left = Math.floor(deadlineAt - performance.now());
@@ -116,7 +117,7 @@ export class Inbox {
              (webhook_id, event_id, topic, shop_domain, api_version, triggered_at, resource_gid, door, payload, received_at, queued_at, updated_at)
            values ($1, $2, $3, $4, $5, $6, $7::jsonb ->> 'admin_graphql_api_id', $8, $7::jsonb, $9, $9, $9)
            on conflict (webhook_id) do nothing
-           returning i.id::text as id, ${CLAIM_RESOURCE_SQL} as resource`, [w.webhookId, w.eventId, w.topic, w.shopDomain, w.apiVersion, w.triggeredAt?.toISOString() ?? null, payload, w.door, at]);
+           returning i.id::text as id, ${CLAIM_RESOURCE_SQL} as resource, pg_current_xact_id()::text as xid`, [w.webhookId, w.eventId, w.topic, w.shopDomain, w.apiVersion, w.triggeredAt?.toISOString() ?? null, payload, w.door, at]);
                 const id = inserted.rows[0]?.id;
                 if (!id) {
                     const existing = await tx.query(`select id::text as id from kit.webhook_inbox where webhook_id = $1`, [w.webhookId]);
@@ -146,13 +147,18 @@ export class Inbox {
                 }
                 const { options, conn } = processJob(this.#deps.handlerFor(w.topic), w.shopDomain, id, 0);
                 await jobs.enqueue({ kind: "global", action: WEBHOOK_ACTION }, { inboxId: id }, options, { ...conn, db: tx });
+                if (counted)
+                    committing = inserted.rows[0].xid;
                 return { stored: true, inboxId: id, counted, ...(otherBody ? { otherBody } : {}) };
             });
+            committing = undefined;
             if (result.stored && result.counted)
                 this.#usage.add(w.shopDomain, now);
             return result;
         }
         catch (error) {
+            if (committing !== undefined)
+                this.#usage.addIfCommitted(w.shopDomain, now, committing);
             const code = error?.code;
             if (code === "22P02" || code === "22P05")
                 throw new BadPayloadError("the body is not valid JSON");

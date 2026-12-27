@@ -82,11 +82,14 @@ export interface PlannedModel {
     action: "delete" | {
         anonymise: Array<[Col, AnonymiseValue]>;
     };
+    /** `shop` and `shopDomain` are the child's own, as its plan entry has them: shop/redact leaves a child that names another Shop (glow-kit#572). */
     cascade: Array<{
         model: string;
         table: string;
         idColumn: Col;
         column: Col;
+        shop: PlannedModel["shop"];
+        shopDomain: Col | null;
         fileModel: boolean;
         fileColumns: Col[];
     }>;

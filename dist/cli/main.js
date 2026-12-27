@@ -139,7 +139,7 @@ export async function main(argv) {
             const env = oneOffEnv(process.env);
             const adapter = pickAdapter(env.GLOW_ADAPTER);
             const ctx = { appId: app.id, release: releaseOf(env), env };
-            const logger = redactLogger(adapter.createLogger(ctx));
+            const logger = redactLogger(adapter.createLogger({ ...ctx, logTo: "stderr" }));
             const db = await createDatabase(adapter, ctx, logger);
             try {
                 const result = await migrateJobs(db);
@@ -326,7 +326,7 @@ async function filesCommand(args) {
     const env = oneOffEnv(process.env);
     const adapter = pickAdapter(env.GLOW_ADAPTER);
     const ctx = { appId: app.id, release: releaseOf(env), env };
-    const logger = redactLogger(adapter.createLogger(ctx));
+    const logger = redactLogger(adapter.createLogger({ ...ctx, logTo: "stderr" }));
     const db = await createDatabase(adapter, ctx, logger);
     try {
         const result = await sweepOrphanFiles({ db, files: adapter.createFileStore(ctx), schema: new Schema(manifest), apply, minAgeMs });
@@ -361,7 +361,7 @@ async function gdprCommand(args) {
     const env = oneOffEnv(process.env);
     const adapter = pickAdapter(env.GLOW_ADAPTER);
     const ctx = { appId: app.id, release: releaseOf(env), env };
-    const logger = redactLogger(adapter.createLogger(ctx));
+    const logger = redactLogger(adapter.createLogger({ ...ctx, logTo: "stderr" }));
     const db = await createDatabase(adapter, ctx, logger);
     try {
         const strays = await listStrayFiles({ db, files: adapter.createFileStore(ctx), manifest });
@@ -411,7 +411,7 @@ async function withReplayDeps(appModule, fn) {
     const env = oneOffEnv(process.env);
     const adapter = pickAdapter(env.GLOW_ADAPTER);
     const ctx = { appId: app.id, release: releaseOf(env), env };
-    const logger = redactLogger(adapter.createLogger(ctx));
+    const logger = redactLogger(adapter.createLogger({ ...ctx, logTo: "stderr" }));
     const db = await createDatabase(adapter, ctx, logger);
     const jobs = new Jobs({ appId: app.id, db, logger, env, mode: "none", ...(app.jobs ? { options: app.jobs } : {}) });
     try {

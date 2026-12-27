@@ -387,9 +387,8 @@ async function exportModel(opts, plan, pass, run, countRows) {
                 up.conflicts.push({ id, reason: "kit_deleted" });
             const orphaned = new Set(orphans.map((o) => o.recordId));
             const seen = rows.map((r) => String(r.id)).filter((id) => !orphaned.has(id));
-            if (keep.length)
-                await tx.query(`delete from kit.export_orphan where app = $1 and model = $2 and record_id = any($3::text[])`, [app, plan.model, keep.map((r) => String(r.id))]);
             if (seen.length) {
+                await tx.query(`delete from kit.export_orphan where app = $1 and model = $2 and record_id = any($3::text[])`, [app, plan.model, seen]);
                 await tx.query(`insert into kit.export_row (app, model, record_id, pass, redacted) select $1, $2, unnest($3::text[]), $4, unnest($5::boolean[])
            on conflict (app, model, record_id) do update set pass = excluded.pass, redacted = kit.export_row.redacted or excluded.redacted
             where (kit.export_row.pass, kit.export_row.redacted) is distinct from (excluded.pass, kit.export_row.redacted or excluded.redacted)`, [app, plan.model, seen, pass, seen.map((id) => red.customer.has(id))]);

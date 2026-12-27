@@ -5,6 +5,7 @@ export declare const POOL_DEFAULT_MAX = 5;
 /** A one-off command's pool when DB_POOL_MAX is unset: export's run lock plus one to work on (glow-kit#191). */
 export declare const ONE_OFF_POOL_MAX = 2;
 export declare const POOL_MAX_LIFETIME_SECONDS: number;
+/** How long a caller waits for a connection, and how long opening one may take, in time this process was running. */
 export declare const CONNECT_TIMEOUT_MS = 5000;
 export declare const POOL_WARMUP_TIMEOUT_MS = 2000;
 /** Client-side bound on one query (node-postgres `query_timeout`); DB_QUERY_TIMEOUT_MS overrides, 0 turns it off. */
@@ -13,7 +14,7 @@ export declare const QUERY_TIMEOUT_MS = 35000;
 export declare const KEEPALIVE_INITIAL_DELAY_MS = 10000;
 /** A connection unused for this long is checked before it is handed out; one used since is taken as alive. */
 export declare const IDLE_CHECK_AFTER_MS = 1000;
-/** How long that check may take before the connection counts as lost. */
+/** How long that check may take before the connection counts as lost, in time this process was running. */
 export declare const IDLE_CHECK_TIMEOUT_MS = 1000;
 /** True when `error` is node-postgres giving up on a query at `query_timeout`. */
 export declare function isQueryTimeout(error: unknown): boolean;

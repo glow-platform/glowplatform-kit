@@ -2,7 +2,7 @@ import { createClient } from "./facade.js";
 import { clientErrorOf } from "./errors.js";
 import { httpTransport } from "./http.js";
 import { browserEnqueue } from "./enqueue.js";
-export { createClient, pluralOf, ACTION_REF, LIVE_INTERVAL_MS } from "./facade.js";
+export { createClient, pluralOf, ACTION_REF, LIVE_INTERVAL_MS, SHARED_READS } from "./facade.js";
 export { httpTransport } from "./http.js";
 export { browserEnqueue, ENQUEUE_POLL_RETRIES, ENQUEUE_POLL_RETRY_PAUSE_MS } from "./enqueue.js";
 export { ChangeTracking, GadgetRecord, GadgetRecordList, isGadgetRecord } from "./records.js";

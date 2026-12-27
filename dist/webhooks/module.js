@@ -62,7 +62,6 @@ export function webhooksModule(opts) {
                 logger,
                 usageFlushMs: intFromEnv(kit.env, "WEBHOOKS_USAGE_FLUSH_MS", USAGE_FLUSH_MS, { min: 100, max: 60_000 }),
             });
-            kit.onClose(() => inbox.close());
             const processor = new Processor({
                 db: kit.db, jobs: kit.jobs, api: kit.api, logger, compat: opts.compat,
                 backfillTopics: opts.backfillTopics,
@@ -114,6 +113,8 @@ export function webhooksModule(opts) {
                 }
                 kit.fastify.register(async (scope) => doors.mount(scope, selected.doors));
             }
+            kit.onShutdown(() => inbox.close());
+            kit.onClose(() => inbox.close());
             kit.fastify.addHook("onReady", async () => {
                 const timeoutMs = intFromEnv(kit.env, "WEBHOOKS_STARTUP_TIMEOUT_MS", 2000, { min: 100, max: 30000 });
                 await withTimeout(timeoutMs, () => inbox.ready()).catch((error) => logger.warn({ err: { message: error.message, code: error?.code }, timeoutMs }, "webhook inbox not ready at startup; deliveries will wait or retry"));

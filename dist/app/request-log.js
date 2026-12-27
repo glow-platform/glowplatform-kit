@@ -2,8 +2,16 @@ import { createRequire } from "node:module";
 import { STATUS_CODES } from "node:http";
 import { LogController } from "fastify";
 import { pino, stdSerializers } from "pino";
-export const REDACTED_QUERY_KEYS = new Set(["id_token", "session", "code", "hmac", "host", "state", "shop", "timestamp", "signature", "logged_in_customer_id"]);
+export const REDACTED_QUERY_KEYS = new Set(["id_token", "token", "session", "code", "hmac", "host", "state", "shop", "timestamp", "signature", "logged_in_customer_id"]);
 const KEPT_VALUE_MAX = 64;
+function hidesValueOf(rawKey) {
+    try {
+        return REDACTED_QUERY_KEYS.has(decodeURIComponent(rawKey).toLowerCase());
+    }
+    catch {
+        return true;
+    }
+}
 export function redactUrl(url) {
     if (!url)
         return url ?? "";
@@ -11,21 +19,36 @@ export function redactUrl(url) {
     if (at < 0)
         return url;
     const parts = [];
+    const raw = url.slice(at + 1).replace(/^\?/, "").split("&").filter(Boolean);
     for (const [key, value] of new URLSearchParams(url.slice(at + 1))) {
         const k = encodeURIComponent(key);
-        if (REDACTED_QUERY_KEYS.has(key.toLowerCase()))
+        if (hidesValueOf(raw[parts.length].split("=", 1)[0]))
             parts.push(`${k}=[redacted]`);
         else
             parts.push(`${k}=${encodeURIComponent(value.length > KEPT_VALUE_MAX ? `${value.slice(0, KEPT_VALUE_MAX)}…` : value)}`);
     }
     return parts.length ? `${url.slice(0, at)}?${parts.join("&")}` : url.slice(0, at);
 }
-const KEY_ALT = [...REDACTED_QUERY_KEYS].join("|");
-const QUERY_VALUE_IN_TEXT = new RegExp(`([?&](?:${KEY_ALT})=)[^&\\s"'#\\\\]*`, "gi");
+const QUERY_KEY_IN_TEXT = /[?&]([^?&=\s"'#\\]+)=/g;
+const QUERY_VALUE_IN_TEXT = /[^&\s"'#\\]*/y;
 const STATE_IN_TEXT = /(state(?:FromCookie)?["']?\s*[:=]\s*["']?)[A-Za-z0-9_-]{8,}/gi;
 const BARE_CREDENTIAL_IN_TEXT = /(\b(?:id_token|hmac|signature)=)[^&\s"'#\\]*/gi;
+function hideQueryValues(text) {
+    let out = "";
+    let done = 0;
+    QUERY_KEY_IN_TEXT.lastIndex = 0;
+    for (let m; (m = QUERY_KEY_IN_TEXT.exec(text));) {
+        if (!hidesValueOf(m[1]))
+            continue;
+        const start = (QUERY_VALUE_IN_TEXT.lastIndex = QUERY_KEY_IN_TEXT.lastIndex);
+        QUERY_VALUE_IN_TEXT.exec(text);
+        out += `${text.slice(done, start)}[redacted]`;
+        done = QUERY_KEY_IN_TEXT.lastIndex = QUERY_VALUE_IN_TEXT.lastIndex;
+    }
+    return out + text.slice(done);
+}
 export function redactQueryValues(text) {
-    return text.replace(QUERY_VALUE_IN_TEXT, "$1[redacted]").replace(BARE_CREDENTIAL_IN_TEXT, "$1[redacted]").replace(STATE_IN_TEXT, "$1[redacted]");
+    return hideQueryValues(text).replace(BARE_CREDENTIAL_IN_TEXT, "$1[redacted]").replace(STATE_IN_TEXT, "$1[redacted]");
 }
 const JWT_IN_TEXT = /\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g;
 const SHOPIFY_TOKEN_IN_TEXT = /shp(?:at|ua|rt|ca|ss|pa)_[A-Za-z0-9_-]+/g;

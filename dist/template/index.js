@@ -200,10 +200,12 @@ markMounted();
 `,
         "scripts/build-web.mjs": `import { build } from "esbuild";
 import { mkdir, copyFile } from "node:fs/promises";
+import { compressDir } from "${k.name}/compress";
 
 await mkdir("web/dist", { recursive: true });
-await build({ entryPoints: ["web/main.ts"], outfile: "web/dist/main.js", bundle: true, platform: "browser", format: "esm", target: "es2022" });
+await build({ entryPoints: ["web/main.ts"], outfile: "web/dist/main.js", bundle: true, platform: "browser", format: "esm", target: "es2022", minify: true });
 await copyFile("web/index.html", "web/dist/index.html");
+await compressDir("web/dist"); // main.js.br and main.js.gz, which the Kit sends to a browser that accepts them
 `,
         "tsconfig.json": json({ compilerOptions: { target: "ES2023", module: "NodeNext", moduleResolution: "NodeNext", strict: true, noEmit: true, skipLibCheck: true, lib: ["ES2023", "DOM"], types: ["node"] }, include: ["app.ts", "web/**/*.ts"] }),
         ".vscode/extensions.json": json({ recommendations: ["dbaeumer.vscode-eslint", "esbenp.prettier-vscode"] }),

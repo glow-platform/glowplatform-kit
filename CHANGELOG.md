@@ -2,6 +2,130 @@
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
+## 0.28.0 (2026-12-27)
+
+A minor release, because a deletion request can now end `halted` where it read as `done`, and a start can be refused.
+No schema change in the Kit's own tables.
+
+**Know this before your App takes it.** The entries below explain each line.
+
+| Where | What happens now | When |
+|---|---|---|
+| `shop/redact` | leaves the row, and what it points at, deletes the rest, and ends `halted` with the counts, not `done` | a cascade child of the Shop's rows names another Shop |
+| `customers/redact` | leaves the row and ends `halted` with the counts, not `done` | a row the request names by customer or order id has no Shop |
+| The App's start | refused, with both models named | `gdpr.redaction` has a cascade child whose Shop the Kit cannot resolve |
+
+A `halted` request waits for a person, and logs an error. Settle the rows, then replay the delivery, which the inbox
+keeps for 7 days. If you watch only `done` and `refused`, watch `halted` too.
+
+**Also check these: they can fail, or do something else, where they used to pass.**
+
+| Where | What happens now | When |
+|---|---|---|
+| `shop/redact` | ends `halted`, naming the grant | the App's role lacks the two rights on the migration tables: the Platform grants them first |
+| `submit` of a `useActionForm` with `findBy` and `pause: true` from the start | sends only changed fields; with none, resolves with an error and saves nothing | always |
+| `useActionForm`, `useAction`, `useGlobalAction` | start empty: typed values and the last result are gone | the page passes another api object. Make it once per Shop, not in a render |
+| `request.ip` | is the address our own side saw, not the one the sender wrote | always: check a limit or a log that uses it |
+| The log lines of one-off commands | go to stderr, not stdout | always |
+
+- **`glow-kit handover-tokens` no longer brings back an erased Shop's old Gadget token**. A `shop/redact`
+  deletes the row that made the command skip the Shop, so a run by hand could import the token again. A Shop with a
+  `shop/redact` that finished, still runs or halted is now skipped as `redacted`, a new value of `skipped` in the report,
+  unless the Kit holds a token for it. Nothing to change in an App.
+
+- **A merchant who reinstalls while their files are being deleted waits a shorter time**. `shop/redact`
+  deleted up to 1,000 files a page and held the Shop meanwhile. On a real bucket that took 8.5 seconds, longer than the
+  reinstall's 8-second limit, so the reinstall could fail. A page is now at most 250 files, which took 1.9 seconds. Nothing to change in an App.
+
+- **Startup checks the Shop of each cascade child**. If a child belongs to a Shop through another model
+  and the Kit cannot resolve that path, a supplied Shop field or a required Shop domain, startup names both models and refuses the map.
+
+- **A Shop's deletion no longer takes a row that names another Shop**. `shop/redact` deleted every cascade child
+  of the Shop's rows without reading the child's own Shop. Such a child now stays, and so does what it points at. The
+  rest goes, and the request ends `halted` with the counts, not `done`. A child that names no Shop still goes, also when
+  it points at a product: that made the purge fail on its foreign key, again and again.
+- **`customers/redact` says so when a row it names has no Shop**. It found nothing and read as `done`. The row is
+  still kept, but the request now ends `halted` with the counts. Correct the row's Shop and replay the delivery.
+  If you watch only `done` and `refused` for this topic, watch `halted` too.
+- **A paused form no longer overwrites unread fields with starting values**.
+  With `findBy` and `pause: true` from the start, `useActionForm` sends only changed or dirty
+  fields allowed by `send`. With no such fields it returns an error and writes nothing.
+
+- **Forms keep a second edit through a failed refresh**. The Kit retries the read before allowing a save.
+  A submit kept from New cannot copy an opened record. Switching Shops respects the new form values, and mounted
+  controls recover their HTML defaults when switching Shops or records.
+
+- **A database restart as a connection opens no longer takes down the App**.
+  The operation using that connection still fails. Other requests can finish.
+- **`request.ip` is now the sender's address as our own side saw it, not the one the sender wrote.** It was the leftmost
+  entry of `X-Forwarded-For`, which anybody can make up, so a limit per address could be passed. In production it is
+  now the entry the Platform's balancer added; behind Cloudflare, on the App's own `glowplatform.app` host, the one
+  Cloudflare added; elsewhere the last entry. The request log's `remoteAddress` is the same address. `request.ips`
+  still starts with what the sender wrote: don't use it for a limit. A handler must be given the real request, because a
+  copy made with `{ ...request }` loses the headers. In dev, a service logs once how many entries a request had.
+  Behind Shopify's app proxy all of a store's visitors share Shopify's addresses, so a limit per address does not fit
+  there.
+- **An App whose CPU is taken away mid-check no longer drops good database connections**. The check of an idle
+  connection counted time in which the App was not running, so it could give up with the answer waiting unread, and close
+  every idle connection. A connection that really is dead is still found after one second.
+- **The same for opening a connection**. Its 5 s limit counted time in which the App was not running, so work
+  could fail with `Connection terminated due to connection timeout` while the database was healthy. A server that never
+  answers is still given up on after 5 s, and soon after 15 s by the clock however often the App is paused. An adapter's own `connectionTimeoutMillis` keeps working.
+
+- **`check-portability` no longer fails on an App that has been built**. It read the bundle `glow-kit build`
+  leaves in `.glow-kit/`, which holds the Kit itself, and reported faults that are not in the App's code.
+- **A new App's admin script is minified and compressed**. The template's `scripts/build-web.mjs` did neither, so
+  an App that added React sent 964 KB where 186 KB would do (about 50 KB with Brotli). Only an App created from now on
+  gets it. If yours still has the template's script, add `minify: true` to its `build` call, and
+  `await compressDir("web/dist")` from the Kit's `/compress` as its last line.
+- **A one-off command's log lines now go to stderr**: `gdpr stray-files`, `files sweep`, `webhooks replay`,
+  `jobs`, `migrate-jobs` and `export`. Their stdout is the command's output alone, so a saved table starts with its
+  header. `start` and `worker` still log to stdout. If you read a command's log lines from stdout, read stderr.
+- **A database connection lost while webhook counts are written no longer loses them**. The write could not be
+  repeated safely, so the counts were dropped, also when the connection had never opened. Each write is now one
+  transaction whose outcome is asked of Postgres by its id: written again only if it was rolled back, so nothing is
+  counted twice. No schema change and no new database right.
+- **A webhook saved while its connection drops is counted**. When the answer to its own COMMIT was lost, the
+  webhook was saved but never counted, with nothing in the log. The App now asks Postgres, and counts it once if it
+  was saved. An App that stops while the database does not answer now logs, within 2 seconds, each count it could not
+  write, by day and Shop. Before, the process ended first and logged nothing.
+- **A search costs less on a large table**. The Kit split every searchable text of every row into words, once per
+  word searched. It now splits a text only if it holds the word at all. The rows found and their order are the same.
+- **The request log no longer shows the value of `token` in an address.** A link in an email often carries its key there.
+  An encoded spelling of a hidden key (`%74oken`) is hidden in messages and errors too, and so is the value of a key that
+  can't be decoded.
+  It showed the first 64 characters, from which an address inside the key could be read. Messages that quote an address
+  hide it too.
+- **The export no longer lists an erased customer's row as skipped**. `kit.export_orphan` kept its note about a row
+  that an earlier pass skipped for a missing parent, after a later pass kept the same row out as a redacted
+  customer's. The next pass now clears it. The row stays out, as before.
+- **`shop/redact` now purges the two tables a move off Gadget leaves behind**. `kit.file_migration` (file names
+  and source paths) and `kit.token_handover` (the Shop's domain) kept the Shop's rows while the request reported done.
+  **Platform action:** `KIT_GRANTS` needs `select, delete` on `kit.file_migration` and `delete` on
+  `kit.token_handover`. Without `delete`, a `shop/redact` of a Shop with rows there ends `halted`, naming the grant,
+  with everything else purged. Without `select` on `kit.file_migration`, every `shop/redact` of an App
+  that moved files off Gadget does; an App that never did is not affected. The Platform must grant
+  both, at an App's next release, before the App takes this version.
+- **`useFindMany` can keep its rows on screen while new arguments load**: `keepPreviousData: true`. The old rows
+  come back with `stale` and `fetching` true until the new answer. Off by default, so nothing changes unless you set it.
+- **Read hooks that ask for the same thing at the same moment send one request**. Two components with the same
+  read, mounted or refetched together, used to send two. Each still gets its own copy of the rows.
+- **A read hook never shows one Shop's rows under another Shop's api object**. When a page swapped the api object
+  and kept the same arguments, the hooks went on showing the first Shop's rows until the new answer, or for as long as
+  `pause` was true. They now start empty. An embedded App reloads when the Shop changes, so it never met this.
+- **A form or an action hook never carries one Shop's values over to another Shop's api object**. When a page
+  swapped the api object and kept `findBy`, `useActionForm` went on showing the first Shop's values as ready, and
+  `submit` would send them to the second, also when `findBy` went empty in the same render. A swap now empties every
+  form, typed values too, also one that never had a `findBy`: a draft typed in one Shop is lost, never saved in the
+  other. With a `findBy` it is not ready until the second Shop's record is loaded, and a `submit` kept from
+  before the swap saves nothing. `useAction` and `useGlobalAction` start empty for another api object. Make the api
+  object once for each Shop, not in a render: a new one each time now shows no result at all.
+- **A form that leaves a record and comes back reads it again**. After a save, going to another record and back
+  before that one answered made the form ready with the value from before the save, and saving again undid it. What
+  was typed since the return is kept.
+- **A form that moves to another record or Shop also empties the inputs on the page**. Text typed in a registered
+  input that the new record or the defaults give no value for stayed in the input, and the next `submit` sent it.
+
 ## 0.27.0 (2026-12-25)
 
 A minor release, because calls that used to answer can now be refused. No schema change. One option is removed, from a
@@ -79,8 +203,7 @@ them.
   the form kept the old record's values until the new one loaded, or for good if that load failed, and `submit` sent
   them under the new id. The form now goes back to `defaultValues` on the change, and `submit` with a `findBy` record
   that is not loaded yet runs nothing: it resolves with an error, also on `errors.root`. After a change of `findBy` that
-  holds with `pause: true` too. **A paused form that stays on one record still saves**, as before: it sends its
-  `defaultValues` with what was typed, without having read the record.
+  holds with `pause: true` too.
 - **A live read updates when only its page info changes**. With `live: true`, a row added past the page changes
   `hasNextPage` and no record, so the read never told the App. It now does, so a component can render once more.
 - **A new App's README names the installed package for `generateKeyEntry`**. It named a package that does not

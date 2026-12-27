@@ -3,7 +3,7 @@ import { type ActionResult } from "./action.js";
 export interface UseActionFormOptions extends UseFormProps<any> {
     /** Load this record into the form (model actions). */
     findBy?: string | number;
-    /** Hold the `findBy` load back until false. */
+    /** Hold the `findBy` load back until false. Before the first load only edits can be saved. */
     pause?: boolean;
     /** Fields to load and return. */
     select?: Record<string | symbol, unknown>;

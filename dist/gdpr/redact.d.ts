@@ -11,6 +11,11 @@ export interface PurgeSettings {
     leaseMs: number;
 }
 export declare const PURGE_DEFAULTS: PurgeSettings;
+/**
+ * Files per shop/redact page. A page holds the Shop's row until its files are deleted, and a reinstall waits for it
+ * inside its own 8 s transaction. On a real bucket a page of 1,000 took 8.5 s and one of 250 took 1.9 s (glow-kit#78).
+ */
+export declare const FILE_PAGE = 250;
 export interface RunnerDeps {
     db: Database;
     files: () => FileStore;
@@ -53,8 +58,16 @@ export declare const REDUCED_PAYLOAD: (col: string) => string;
 interface KitTable {
     /** The table that must exist (another module creates it). */
     table: string;
-    /** Deletes up to $2 of the Shop's rows ($1 = the lowercased domain). */
+    /** Deletes up to $2 of the Shop's rows ($1 = the lowercased domain; a migration table says which key it takes). */
     sql: string;
+    /**
+     * Set for the migration tables, which the runtime role may not be granted delete on (#501): finds whether the
+     * table holds rows of the Shop. $1 of both statements is the key `by` names.
+     */
+    migration?: {
+        by: "shopId" | "domain";
+        held: string;
+    };
 }
 /** The Shop's rows in the Kit's own tables, in delete order (sync_seen before the runs that name it). */
 export declare const KIT_SHOP_TABLES: readonly KitTable[];
@@ -75,7 +88,11 @@ export type PurgeStep = {
     key: "root";
     kind: "root";
 };
-/** shop/redact's steps, in order: rows (children first), then every file prefix of the Shop, then the Shop row's tombstone. */
+/**
+ * shop/redact's steps, in order: rows (children first), then every file prefix of the Shop, then the Shop row's
+ * tombstone. A parent's cascade runs at its child's own place in that order, not at the parent's: a line item that
+ * goes only with its order must be gone before the product it points at (glow-kit#572).
+ */
 export declare function purgeSteps(plan: RedactionPlan, shopId: string): PurgeStep[];
 export type PassOutcome = "done" | "continue" | "halted" | "busy" | "finished-already";
 export interface PassResult {
@@ -160,6 +177,8 @@ export interface CustomerRedactResult {
     anonymised: Record<string, number>;
     files: number;
     batches: number;
+    /** Rows the request names by id that name no Shop, by model: kept, as nothing says they are this Shop's (glow-kit#571). */
+    shopless: Record<string, number>;
 }
 /** customers/redact: delete (or anonymise) the customer's rows in every mapped model, within the Shop. */
 export declare function redactCustomer(deps: RunnerDeps, shopId: string, domain: string, who: CustomerRef): Promise<CustomerRedactResult>;

@@ -1,5 +1,5 @@
 import Fastify from "fastify";
-import { CORE_REQUIRED_ENV, releaseOf } from "../config/env.js";
+import { CORE_REQUIRED_ENV, glowEnvOf, releaseOf } from "../config/env.js";
 import { createDatabase } from "../db/database.js";
 import { filesModule } from "../files/module.js";
 import { healthModule } from "../health/index.js";
@@ -28,6 +28,7 @@ import { ShopLifecycle } from "../lifecycle/service.js";
 import { INTERNAL } from "../tenancy/index.js";
 import { installBodyBudget } from "./body-budget.js";
 import { routesModule } from "./routes.js";
+import { installSenderAddress, senderOf } from "./sender-address.js";
 export const REQUEST_TIMEOUT_MS = 60_000;
 export function assertPushCredentials(app, host, env, jobsMode) {
     if (!app.webhooks || jobsMode === "worker")
@@ -60,15 +61,17 @@ export async function buildServer(app, host, env, opts = {}) {
     const ctx = { appId: app.id, release, env };
     const logger = redactLogger(host.createLogger(ctx));
     const reporting = await initReporting({ env, appId: app.id, release, logger });
+    const glowEnv = glowEnvOf(env);
     const fastify = Fastify({
         loggerInstance: logger,
-        childLoggerFactory: (parent, bindings, opts, rawReq) => parent.child({ ...bindings, ...host.requestLogBindings(rawReq.headers, ctx) }, { ...opts, serializers: { ...opts.serializers, req: serializeRequest, err: serializeError } }),
+        childLoggerFactory: (parent, bindings, opts, rawReq) => parent.child({ ...bindings, ...host.requestLogBindings(rawReq.headers, ctx) }, { ...opts, serializers: { ...opts.serializers, req: (req) => ({ ...serializeRequest(req), remoteAddress: senderOf(req, glowEnv) }), err: serializeError } }),
         logController: new RedactingLogController(),
         trustProxy: true,
         return503OnClosing: true,
         requestTimeout: REQUEST_TIMEOUT_MS,
         frameworkErrors: frameworkErrorHandler,
     });
+    installSenderAddress(fastify, glowEnv);
     installBodyBudget(fastify, opts.bodyBudgetBytes);
     fastify.setErrorHandler(reportingOn()
         ? function (error, request, reply) {

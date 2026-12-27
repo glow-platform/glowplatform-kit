@@ -8,6 +8,7 @@ function q(name) {
     return `"${name}"`;
 }
 export const PURGE_DEFAULTS = Object.freeze({ batchSize: 5000, passMs: 240_000, leaseMs: 300_000 });
+export const FILE_PAGE = 250;
 class Stop extends Error {
     outcome;
     constructor(outcome, message) {
@@ -58,21 +59,52 @@ export const KIT_SHOP_TABLES = Object.freeze([
     },
     { table: "kit.sync_runs", sql: `delete from kit.sync_runs where id = any(array(select id from kit.sync_runs where lower(shop_domain) = $1 limit $2))` },
     { table: "kit.sync_models", sql: `delete from kit.sync_models where ctid = any(array(select ctid from kit.sync_models where lower(shop_domain) = $1 limit $2))` },
+    {
+        table: "kit.file_migration",
+        sql: `delete from kit.file_migration where ctid = any(array(select ctid from kit.file_migration where shop_id = $1 limit $2))`,
+        migration: { by: "shopId", held: `select exists (select 1 from kit.file_migration where shop_id = $1) as held` },
+    },
+    {
+        table: "kit.token_handover",
+        sql: `delete from kit.token_handover where ctid = any(array(select ctid from kit.token_handover where shop = $1 limit $2))`,
+        migration: { by: "domain", held: `select exists (select 1 from kit.token_handover where shop = $1) as held` },
+    },
 ]);
 async function kitTablesPresent(db) {
     const { rows } = await db.query(`select t from unnest($1::text[]) t where to_regclass(t) is not null`, [KIT_SHOP_TABLES.map((k) => k.table)]);
     const present = new Set(rows.map((r) => r.t));
     return KIT_SHOP_TABLES.filter((k) => present.has(k.table));
 }
+const kitKey = (t, domain, shopId) => (t.migration?.by === "shopId" ? shopId : domain);
+async function ungrantedTables(db, tables, domain, shopId) {
+    const skip = new Set();
+    const held = [];
+    for (const t of tables) {
+        if (!t.migration)
+            continue;
+        const { rows } = await db.query(`select has_table_privilege($1, 'select') as read, has_table_privilege($1, 'delete') as del`, [t.table]);
+        if (rows[0]?.read && rows[0].del)
+            continue;
+        skip.add(t.table);
+        const found = rows[0]?.read
+            ? await db.query(t.migration.held, [kitKey(t, domain, shopId)])
+            : await db.query(`select pg_relation_size(to_regclass($1)) > 0 as held`, [t.table]);
+        if (found.rows[0]?.held !== false)
+            held.push(t.table);
+    }
+    return { skip, held };
+}
 const kitName = (table) => table.replace(/^kit\./, "");
 export function purgeSteps(plan, shopId) {
     const steps = [];
-    for (const pm of plan.models) {
-        if (pm.retain || !pm.shop)
-            continue;
-        for (const child of pm.cascade)
-            steps.push({ key: `cascade:${pm.model}:${child.model}.${child.column}`, kind: "cascade", pm, child });
-        steps.push({ key: `rows:${pm.model}`, kind: "rows", pm });
+    const place = new Map(plan.models.map((pm, i) => [pm.model, i]));
+    const cascades = plan.models.flatMap((pm, at) => pm.retain || !pm.shop ? [] : pm.cascade.map((child) => ({ at: Math.min(at, place.get(child.model) ?? at), step: { key: `cascade:${pm.model}:${child.model}.${child.column}`, kind: "cascade", pm, child } })));
+    for (const [i, pm] of plan.models.entries()) {
+        for (const c of cascades)
+            if (c.at === i)
+                steps.push(c.step);
+        if (!pm.retain && pm.shop)
+            steps.push({ key: `rows:${pm.model}`, kind: "rows", pm });
     }
     const sid = String(shopId);
     if (!/^[A-Za-z0-9_-]+$/.test(sid))
@@ -139,6 +171,7 @@ export async function runPurgePass(deps, requestId) {
     };
     try {
         await db.transaction(lockShop);
+        const refs = await readReferrers(db, plan);
         for (const step of purgeSteps(plan, shopId)) {
             if (done.has(step.key))
                 continue;
@@ -156,7 +189,7 @@ export async function runPurgePass(deps, requestId) {
                         t.began = performance.now();
                         await lockShop(tx);
                         t.locked = performance.now();
-                        const page = await store.list(step.prefix, { limit: Math.min(1000, settings.batchSize), ...(cursor ? { cursor } : {}) });
+                        const page = await store.list(step.prefix, { limit: Math.min(FILE_PAGE, settings.batchSize), ...(cursor ? { cursor } : {}) });
                         t.listed = performance.now();
                         const live = await namedElsewhere(tx, plan, shopId, req.shop_domain, page.files.map((f) => f.key));
                         t.checked = performance.now();
@@ -188,14 +221,17 @@ export async function runPurgePass(deps, requestId) {
             }
             if (step.kind === "root") {
                 const domain = req.shop_domain.toLowerCase();
-                const kitTables = await kitTablesPresent(db);
+                const present = await kitTablesPresent(db);
+                const ungranted = await ungrantedTables(db, present, domain, shopId);
+                const kitTables = present.filter((t) => !ungranted.skip.has(t.table));
+                const kept = await keptRows(db, plan, refs, shopId, domain);
                 for (const t of kitTables) {
                     for (;;) {
                         if (Date.now() - started >= settings.passMs)
                             return await handOver();
                         const n = await db.transaction(async (tx) => {
                             await lockShop(tx);
-                            const deleted = (await tx.query(t.sql, [domain, settings.batchSize])).rowCount ?? 0;
+                            const deleted = (await tx.query(t.sql, [kitKey(t, domain, shopId), settings.batchSize])).rowCount ?? 0;
                             if (deleted)
                                 progress.kit[kitName(t.table)] = (progress.kit[kitName(t.table)] ?? 0) + deleted;
                             await save(tx, { batches: deleted ? 1 : 0 });
@@ -207,7 +243,7 @@ export async function runPurgePass(deps, requestId) {
                             break;
                     }
                 }
-                const full = await db.transaction(async (tx) => {
+                const halted = await db.transaction(async (tx) => {
                     await lockShop(tx);
                     await tx.query(SHOP_REQUEST_LOCK, [domain]);
                     if (root.tombstone.length) {
@@ -216,7 +252,7 @@ export async function runPurgePass(deps, requestId) {
                     if (kitTables.some((t) => t.table === "kit.sync_runs"))
                         await tx.query(`lock table kit.sync_runs in row exclusive mode`);
                     for (const t of kitTables) {
-                        const deleted = (await tx.query(t.sql, [domain, null])).rowCount ?? 0;
+                        const deleted = (await tx.query(t.sql, [kitKey(t, domain, shopId), null])).rowCount ?? 0;
                         if (deleted)
                             progress.kit[kitName(t.table)] = (progress.kit[kitName(t.table)] ?? 0) + deleted;
                     }
@@ -233,21 +269,28 @@ export async function runPurgePass(deps, requestId) {
               where (shop_domain = $1 or shop_id = $2) and id <> $3 and topic <> 'shop/redact'`, [req.shop_domain, shopId, requestId]);
                     const full = await unclearedHoldingData(tx, root, shopId);
                     progress.passMs = [...(progress.passMs ?? []), Date.now() - started];
-                    if (full.length) {
-                        const reason = `the Shop row's NOT NULL ${full.length > 1 ? "columns" : "column"} ${full.join(", ")} still ${full.length > 1 ? "hold" : "holds"} data the Kit cannot null; clear ${full.length > 1 ? "them" : "it"} by hand, or keep ${full.length > 1 ? "them" : "it"} with a reason in gdpr.shopKeep`;
+                    const reasons = [];
+                    if (full.length)
+                        reasons.push(`the Shop row's NOT NULL ${full.length > 1 ? "columns" : "column"} ${full.join(", ")} still ${full.length > 1 ? "hold" : "holds"} data the Kit cannot null; clear ${full.length > 1 ? "them" : "it"} by hand, or keep ${full.length > 1 ? "them" : "it"} with a reason in gdpr.shopKeep`);
+                    if (ungranted.held.length)
+                        reasons.push(`the database role may not delete the Shop's rows from ${ungranted.held.join(", ")}; as the schema owner, grant select, delete on ${ungranted.held.join(", ")} to it`);
+                    if (kept)
+                        reasons.push(kept);
+                    if (reasons.length) {
+                        const reason = reasons.join("; ");
                         progress.done = [...done];
                         const res = await tx.query(`update kit.gdpr_requests set status = 'halted', reason = $3, progress = $4::jsonb, lease_until = null, lease_token = null, finished_at = now(), updated_at = now()
                 where id = $1 and lease_token = $2 and status = 'running'`, [requestId, token, reason, JSON.stringify(progress)]);
                         if (res.rowCount !== 1)
                             throw new Stop("lost", "another pass took over this request (the lease lapsed)");
-                        return full;
+                        return reason;
                     }
                     done.add(step.key);
                     await save(tx, {}, "done");
-                    return full;
+                    return null;
                 });
-                if (full.length) {
-                    logger.error({ columns: full }, "gdpr: shop/redact halted at the tombstone: the Shop row keeps data in NOT NULL columns the Kit cannot clear");
+                if (halted) {
+                    logger.error({ reason: halted }, "gdpr: shop/redact halted at the last step: data of the Shop remains that the Kit cannot clear");
                     return { outcome: "halted", pass: req.passes, batches, rows };
                 }
                 logger.info({ batches: req.batches + batches, rows: Number(req.rows_deleted) + rows, kit: progress.kit, passes: req.passes, ms: progress.passMs }, "gdpr: shop/redact finished");
@@ -261,7 +304,7 @@ export async function runPurgePass(deps, requestId) {
                     return await handOver();
                 const n = await db.transaction(async (tx) => {
                     await lockShop(tx);
-                    const { deleted, strays } = step.kind === "rows" ? await deleteShopBatch(tx, step.pm, shopId, req.shop_domain, settings.batchSize) : await deleteCascadeBatch(tx, step.pm, step.child, shopId, req.shop_domain, settings.batchSize);
+                    const { deleted, strays } = step.kind === "rows" ? await deleteShopBatch(tx, refs, step.pm, shopId, req.shop_domain, settings.batchSize) : await deleteCascadeBatch(tx, refs, step.pm, step.child, shopId, req.shop_domain, settings.batchSize);
                     const model = step.kind === "rows" ? step.pm.model : step.child.model;
                     if (deleted)
                         progress.deleted[model] = (progress.deleted[model] ?? 0) + deleted;
@@ -336,34 +379,117 @@ async function unclearedHoldingData(tx, root, shopId) {
     return row ? root.uncleared.filter((_, i) => row[`h${i}`]).map((c) => c.field) : [];
 }
 const fileSelect = (idColumn, fileColumns) => `${q(idColumn)}::text as id${fileColumns.map((c, i) => `, ${q(c)} as f${i}`).join("")}`;
-async function deleteShopBatch(tx, pm, shopId, domain, limit) {
+async function readReferrers(db, plan) {
+    const out = new Map();
+    const add = (parent, table, column, when) => {
+        const list = out.get(parent) ?? [];
+        if (!list.some((r) => r.table === table && r.column === column && (!r.when || r.when === when)))
+            list.push({ table, column, ...(when ? { when } : {}) });
+        out.set(parent, list);
+    };
+    for (const pm of plan.models)
+        for (const c of pm.cascade)
+            if (c.table !== pm.table)
+                add(pm.table, q(c.table), q(c.column));
+    const tables = [...new Set(plan.models.flatMap((pm) => [pm.table, ...pm.cascade.map((c) => c.table)]))];
+    const { rows } = await db.query(`select p.t as parent, c.relname::text as child, a.attname::text as column, k.confdeltype = 'c' as cascades
+       from unnest($1::text[]) p(t)
+       join pg_constraint k on k.contype = 'f' and k.confrelid = to_regclass(quote_ident(p.t)) and k.conrelid <> k.confrelid and cardinality(k.conkey) = 1 and k.confdeltype not in ('n', 'd')
+       join pg_class c on c.oid = k.conrelid and c.oid = to_regclass(quote_ident(c.relname))
+       join pg_attribute a on a.attrelid = k.conrelid and a.attnum = k.conkey[1]
+      order by 1, 2, 3`, [tables]);
+    for (const r of rows) {
+        const when = r.cascades ? ofAnotherShop(plan, r.child) : undefined;
+        if (when !== null)
+            add(r.parent, q(r.child), q(r.column), when);
+    }
+    return out;
+}
+function ofAnotherShop(plan, table) {
+    const pm = plan.models.find((m) => m.table === table);
+    const child = plan.models.flatMap((m) => m.cascade).find((c) => c.table === table);
+    const own = pm ?? child;
+    const id = own?.shop ? shopValue(own.shop, "k") : null;
+    const domainColumn = own?.shopDomain;
+    const named = [...(id ? [{ value: `${id}::text`, mine: "$1::text" }] : []), ...(domainColumn ? [{ value: `nullif(lower(k.${q(domainColumn)}), '')`, mine: "$2::text" }] : [])];
+    if (!named.length)
+        return null;
+    return `(${named.map((n) => `${n.value} is not null`).join(" or ")}) and ${named.map((n) => `${n.value} is distinct from ${n.mine}`).join(" and ")}`;
+}
+function pointedAt(refs, table, idColumn) {
+    const list = refs.get(table);
+    return list?.length ? `(${list.map((r) => `exists (select 1 from ${r.table} k where k.${r.column} = ${q(table)}.${q(idColumn)}${r.when ? ` and ${r.when}` : ""})`).join(" or ")})` : null;
+}
+function childOfAnotherShop(child, shopParam, domainParam) {
+    const id = child.shop ? shopValue(child.shop, q(child.table)) : null;
+    const domain = child.shopDomain ? `nullif(lower(${q(child.shopDomain)}), '')` : null;
+    const names = [...(id ? [`${id} is not null`] : []), ...(domain ? [`${domain} is not null`] : [])];
+    if (!names.length)
+        return null;
+    const differs = [...(id ? [`${id} is distinct from ${shopParam}`] : []), ...(domain ? [`${domain} is distinct from ${domainParam}::text`] : [])];
+    return `((${names.join(" or ")}) and ${differs.join(" and ")})`;
+}
+async function keptRows(db, plan, refs, shopId, domain) {
+    const count = async (sql, params) => Number((await db.query(sql, params)).rows[0]?.n ?? 0);
+    const others = {};
+    const held = {};
+    for (const pm of plan.models) {
+        if (pm.retain || !pm.shop)
+            continue;
+        const mine = shopPredicate(pm, "$1", "$2");
+        for (const child of pm.cascade) {
+            const another = childOfAnotherShop(child, "$3", "$2");
+            if (!another)
+                continue;
+            const n = await count(`select count(*)::text as n from ${q(child.table)} where ${another} and ${q(child.column)} in (select ${q(pm.idColumn)} from ${q(pm.table)} where ${mine})`, child.shop ? [shopId, domain, shopId] : [shopId, domain]);
+            if (n)
+                others[child.model] = (others[child.model] ?? 0) + n;
+        }
+        const pointed = pointedAt(refs, pm.table, pm.idColumn);
+        const n = pointed ? await count(`select count(*)::text as n from ${q(pm.table)} where ${mine} and ${pointed}`, [shopId, domain]) : 0;
+        if (n)
+            held[pm.model] = n;
+    }
+    const list = (counts) => Object.entries(counts)
+        .map(([model, n]) => `${model} ${n}`)
+        .join(", ");
+    const parts = [];
+    if (Object.keys(others).length)
+        parts.push(`rows that belong to this Shop's rows but name another Shop were kept: ${list(others)}`);
+    if (Object.keys(held).length)
+        parts.push(`rows of this Shop were kept because a row that stays points at them: ${list(held)}`);
+    return parts.length ? `${parts.join("; ")}. Correct the Shop those rows name, or delete them by hand, and replay the delivery` : null;
+}
+async function deleteShopBatch(tx, refs, pm, shopId, domain, limit) {
     const t = q(pm.table);
     const id = q(pm.idColumn);
+    const pointed = pointedAt(refs, pm.table, pm.idColumn);
+    const free = pointed ? ` and not ${pointed}` : "";
     const returning = pm.fileColumns.length ? ` returning ${fileSelect(pm.idColumn, pm.fileColumns)}` : "";
-    const res = await tx.query(`delete from ${t} where ${id} in (select ${id} from ${t} where ${shopPredicate(pm, "$1", "$2")} limit $3)${returning}`, [shopId, domain.toLowerCase(), limit]);
+    const res = await tx.query(`delete from ${t} where ${id} in (select ${id} from ${t} where ${shopPredicate(pm, "$1", "$2")}${free} limit $3)${returning}`, [shopId, domain.toLowerCase(), limit]);
     return { deleted: res.rowCount ?? 0, strays: strayKeys(pm.model, shopId, res.rows, pm.fileColumns.length) };
 }
-async function deleteCascadeBatch(tx, pm, child, shopId, domain, limit) {
+async function deleteCascadeBatch(tx, refs, pm, child, shopId, domain, limit) {
     const c = q(child.table);
     const cid = q(child.idColumn);
     const parents = `select ${q(pm.idColumn)} from ${q(pm.table)} where ${shopPredicate(pm, "$1", "$2")}`;
+    const another = childOfAnotherShop(child, "$4", "$2");
+    const pointed = pointedAt(refs, child.table, child.idColumn);
     const returning = child.fileColumns.length ? ` returning ${fileSelect(child.idColumn, child.fileColumns)}` : "";
-    const res = await tx.query(`delete from ${c} where ${cid} in (select ${cid} from ${c} where ${q(child.column)} in (${parents}) limit $3)${returning}`, [shopId, domain.toLowerCase(), limit]);
+    const res = await tx.query(`delete from ${c} where ${cid} in (select ${cid} from ${c} where ${q(child.column)} in (${parents})${another ? ` and not ${another}` : ""}${pointed ? ` and not ${pointed}` : ""} limit $3)${returning}`, [shopId, domain.toLowerCase(), limit, ...(another && child.shop ? [shopId] : [])]);
     return { deleted: res.rowCount ?? 0, strays: strayKeys(child.model, shopId, res.rows, child.fileColumns.length) };
 }
 export function ownFileKeyShop(key, model, id) {
     const parts = (key.startsWith("public/") ? key.slice("public/".length) : key).split("/");
     return parts.length === 4 && parts[0] === model && parts[2] === String(id) ? parts[1] : null;
 }
-function shopValue(pm) {
-    if (!pm.shop)
-        throw new Error(`gdpr: ${pm.model} has no Shop field`);
-    if (!("via" in pm.shop))
-        return `t.${q(pm.shop.column)}`;
-    let ref = `t.${q(pm.shop.via[0].column)}`;
-    for (let i = 0; i < pm.shop.via.length; i++) {
-        const step = pm.shop.via[i];
-        const next = i < pm.shop.via.length - 1 ? pm.shop.via[i + 1].column : pm.shop.column;
+function shopValue(shop, alias = "t") {
+    if (!("via" in shop))
+        return `${alias}.${q(shop.column)}`;
+    let ref = `${alias}.${q(shop.via[0].column)}`;
+    for (let i = 0; i < shop.via.length; i++) {
+        const step = shop.via[i];
+        const next = i < shop.via.length - 1 ? shop.via[i + 1].column : shop.column;
         ref = `(select ${q(next)} from ${q(step.table)} where ${q(step.idColumn)} = ${ref})`;
     }
     return ref;
@@ -384,7 +510,7 @@ export async function namedElsewhere(db, plan, shopId, domain, keys) {
         const pm = plan.models.find((m) => m.model === model);
         if (!pm?.shop || !pm.fileColumns.length)
             continue;
-        const shop = shopValue(pm);
+        const shop = shopValue(pm.shop);
         const params = [String(shopId), [...ids.keys()]];
         let where = `t.${q(pm.idColumn)} = any($2) and ${shop} is not null and ${shop}::text <> $1::text`;
         if (pm.shopDomain) {
@@ -458,8 +584,25 @@ export function customerPredicate(pm, who, params) {
         parts.push(`${q(pm.customer.phone)} = ${add(who.phone)}`);
     return parts.length ? `(${parts.join(" or ")})` : null;
 }
+async function countShopless(db, plan, who) {
+    const out = {};
+    for (const pm of plan.models) {
+        if (!pm.shop)
+            continue;
+        const params = [];
+        const match = customerPredicate(pm, { ...who, email: null, phone: null }, params);
+        if (!match)
+            continue;
+        const domain = pm.shopDomain ? ` and coalesce(t.${q(pm.shopDomain)}, '') = ''` : "";
+        const { rows } = await db.query(`select count(*)::text as n from ${q(pm.table)} as t where ${match} and ${shopValue(pm.shop)} is null${domain}`, params);
+        const n = Number(rows[0]?.n ?? 0);
+        if (n)
+            out[pm.model] = n;
+    }
+    return out;
+}
 export async function redactCustomer(deps, shopId, domain, who) {
-    const out = { deleted: {}, anonymised: {}, files: 0, batches: 0 };
+    const out = { deleted: {}, anonymised: {}, files: 0, batches: 0, shopless: {} };
     const limit = deps.settings.batchSize;
     for (const pm of deps.plan.models) {
         if (!pm.shop)
@@ -531,6 +674,7 @@ export async function redactCustomer(deps, shopId, domain, who) {
                 break;
         }
     }
+    out.shopless = await deps.db.transaction((tx) => countShopless(tx, deps.plan, who));
     return out;
 }
 const PHONE_EXTENSION = /\s*(?:,|;)?\s*(?:ext(?:ension)?\.?|x|#)\s*\d{1,6}\s*$/i;

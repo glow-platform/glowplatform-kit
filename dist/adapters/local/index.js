@@ -21,13 +21,13 @@ function bearer(value) {
 export const localAdapter = {
     name: "local",
     requiredEnv: [],
-    createLogger({ appId, release, env }) {
+    createLogger({ appId, release, env, logTo }) {
         const level = env.LOG_LEVEL ?? "info";
         const base = { app: appId, release };
         if (env.LOG_FORMAT === "pretty" && hasPinoPretty()) {
-            return pino({ level, base, transport: { target: "pino-pretty", options: { colorize: true } } });
+            return pino({ level, base, transport: { target: "pino-pretty", options: { colorize: true, ...(logTo === "stderr" ? { destination: 2 } : {}) } } });
         }
-        return pino({ level, base, timestamp: pino.stdTimeFunctions.isoTime });
+        return pino({ level, base, timestamp: pino.stdTimeFunctions.isoTime }, logTo === "stderr" ? process.stderr : undefined);
     },
     requestLogBindings: () => ({}),
     async databaseConfig() {

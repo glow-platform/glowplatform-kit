@@ -41,40 +41,10 @@ export function resolveRedaction(manifest, options = {}) {
             problems.push(`${model}: ${what} ${JSON.stringify(field)} is stored as ${f.col.pg}, not one of ${[...types].join(", ")}`);
         return f.col.column;
     };
-    for (const [name, entry] of Object.entries(map)) {
-        if (!models[name])
-            problems.push(`${name}: no such model in the App's manifest`);
-        else if (name === rootName)
-            problems.push(`${name}: the Shop row itself is not in the map; shop/redact keeps it as a tombstone (see gdpr.shopKeep)`);
-        else if (!entry || typeof entry !== "object")
-            problems.push(`${name}: the entry must be an object`);
-        else {
-            const known = new Set(["shop", "shopDomain", "customer", "action", "cascade", "retain"]);
-            for (const k of Object.keys(entry))
-                if (!known.has(k))
-                    problems.push(`${name}: unknown option ${JSON.stringify(k)}`);
-            if (entry.customer !== undefined) {
-                if (!entry.customer || typeof entry.customer !== "object")
-                    problems.push(`${name}: customer must be an object`);
-                else
-                    for (const k of Object.keys(entry.customer))
-                        if (!["id", "orderId", "email", "phone"].includes(k))
-                            problems.push(`${name}: unknown customer key ${JSON.stringify(k)}`);
-            }
-            if (entry.retain !== undefined && (typeof entry.retain !== "string" || !entry.retain.trim()))
-                problems.push(`${name}: retain must be the reason, as a non-empty string`);
-        }
-    }
-    const deleteOrder = manifest.redaction?.deleteOrder ?? [];
-    const order = deleteOrder.map((e) => e.model).filter((n) => n !== rootName);
-    for (const name of Object.keys(map))
-        if (models[name] && name !== rootName && !order.includes(name))
-            order.push(name);
-    const planned = [];
-    for (const name of order) {
+    const shopOf = (name) => {
         const m = models[name];
         const entry = map[name] ?? {};
-        const def = deleteOrder.find((e) => e.model === name);
+        const def = manifest.redaction?.deleteOrder?.find((e) => e.model === name);
         let shop = null;
         if (entry.shop !== undefined) {
             const c = keyCol(name, entry.shop, "shop", new Set(["gadgetId", "bigint", "text"]));
@@ -112,6 +82,43 @@ export function resolveRedaction(manifest, options = {}) {
             : def?.alsoMatch?.length
                 ? (m.columns[def.alsoMatch[0].column]?.column ?? null)
                 : null;
+        return { shop, shopDomain };
+    };
+    for (const [name, entry] of Object.entries(map)) {
+        if (!models[name])
+            problems.push(`${name}: no such model in the App's manifest`);
+        else if (name === rootName)
+            problems.push(`${name}: the Shop row itself is not in the map; shop/redact keeps it as a tombstone (see gdpr.shopKeep)`);
+        else if (!entry || typeof entry !== "object")
+            problems.push(`${name}: the entry must be an object`);
+        else {
+            const known = new Set(["shop", "shopDomain", "customer", "action", "cascade", "retain"]);
+            for (const k of Object.keys(entry))
+                if (!known.has(k))
+                    problems.push(`${name}: unknown option ${JSON.stringify(k)}`);
+            if (entry.customer !== undefined) {
+                if (!entry.customer || typeof entry.customer !== "object")
+                    problems.push(`${name}: customer must be an object`);
+                else
+                    for (const k of Object.keys(entry.customer))
+                        if (!["id", "orderId", "email", "phone"].includes(k))
+                            problems.push(`${name}: unknown customer key ${JSON.stringify(k)}`);
+            }
+            if (entry.retain !== undefined && (typeof entry.retain !== "string" || !entry.retain.trim()))
+                problems.push(`${name}: retain must be the reason, as a non-empty string`);
+        }
+    }
+    const deleteOrder = manifest.redaction?.deleteOrder ?? [];
+    const order = deleteOrder.map((e) => e.model).filter((n) => n !== rootName);
+    for (const name of Object.keys(map))
+        if (models[name] && name !== rootName && !order.includes(name))
+            order.push(name);
+    const planned = [];
+    for (const name of order) {
+        const m = models[name];
+        const entry = map[name] ?? {};
+        const def = deleteOrder.find((e) => e.model === name);
+        const { shop, shopDomain } = shopOf(name);
         const customer = {};
         const ck = entry.customer ?? {};
         const cid = keyCol(name, ck.id, "customer.id", ID_TYPES);
@@ -169,7 +176,14 @@ export function resolveRedaction(manifest, options = {}) {
             const col = keyCol(c.model, c.field, `cascade from ${name}`, ID_TYPES);
             if (!col)
                 continue;
-            cascade.push({ model: c.model, table: models[c.model].table, idColumn: idCol(c.model), column: col, fileModel: hasFile(models[c.model]), fileColumns: fileColumnsOf(models[c.model]) });
+            const child = shopOf(c.model);
+            const childModel = models[c.model];
+            const requiredDomain = child.shopDomain !== null &&
+                Object.values(childModel.columns).some((column) => column.column === child.shopDomain && column.notNull);
+            if (childModel.scope.scope === "via" && child.shop === null && !requiredDomain) {
+                problems.push(`${name}: cannot resolve the Shop of cascade child ${c.model}; specify its shop field or a required shopDomain, or remove it from the cascade`);
+            }
+            cascade.push({ model: c.model, table: models[c.model].table, idColumn: idCol(c.model), column: col, ...child, fileModel: hasFile(models[c.model]), fileColumns: fileColumnsOf(models[c.model]) });
         }
         if (shop === null && entry.retain === undefined && def)
             problems.push(`${name}: no Shop field to delete its rows by`);
@@ -227,7 +241,7 @@ export function resolveRedaction(manifest, options = {}) {
         problems.push(`${rootName}: the manifest has no Shop model`);
     }
     if (problems.length)
-        throw new GdprConfigError(problems);
+        throw new GdprConfigError([...new Set(problems)]);
     return { root, models: planned, fileModels: Object.keys(models).sort() };
 }
 function hasFile(m) {

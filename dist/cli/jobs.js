@@ -68,7 +68,7 @@ export async function jobsCommand(args) {
     const env = oneOffEnv(process.env);
     const adapter = pickAdapter(env.GLOW_ADAPTER);
     const ctx = { appId: app.id, release: releaseOf(env), env };
-    const logger = redactLogger(adapter.createLogger(ctx));
+    const logger = redactLogger(adapter.createLogger({ ...ctx, logTo: "stderr" }));
     const db = await createDatabase(adapter, ctx, logger);
     const jobs = new Jobs({ appId: app.id, db, logger, env, mode: "none", ...(app.jobs ? { options: app.jobs } : {}) });
     try {

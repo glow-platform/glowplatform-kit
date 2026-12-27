@@ -213,7 +213,7 @@ export async function exportCommand(argv) {
         process.stderr.write(`export: --files is app, local:<dir> or none\n`);
         return 2;
     }
-    const logger = redactLogger(adapter.createLogger(ctx));
+    const logger = redactLogger(adapter.createLogger({ ...ctx, logTo: "stderr" }));
     const db = await createDatabase(adapter, ctx, logger);
     const onEvent = (e) => {
         if (e.type === "model-start")

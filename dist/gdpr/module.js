@@ -160,7 +160,7 @@ export function complianceHandlers(runtimes, options = {}) {
         const who = customerOf(ctx.payload, "orders_to_redact");
         const hash = customerHashes(rt.hashKeys, who);
         const kept = { shop_id: ctx.payload?.shop_id ?? null, shop_domain: ctx.payload?.shop_domain ?? null, customer: { id: who.id, ...(hash ? { hash } : {}) }, orders_to_redact: who.orders };
-        const reopen = who.id || who.email || who.phone || who.orders.length ? ["refused", "done"] : [];
+        const reopen = who.id || who.email || who.phone || who.orders.length ? ["refused", "halted", "done"] : [];
         const { row, reopened } = await record(rt, ctx, { shopId, payload: kept, status: refusal ? "refused" : "running", reason: refusal, reopen });
         const logger = ctx.logger.child({ gdpr: { requestId: row.id, topic: ctx.topic, shop: ctx.shop.domain } });
         const late = await cutLateDelivery(rt, ctx, shopId);
@@ -208,10 +208,14 @@ export function complianceHandlers(runtimes, options = {}) {
         const anon = Object.values(result.anonymised).reduce((a, b) => a + b, 0);
         const before = row.progress;
         const handled = (before.deliveries ?? 0) + deliveries;
-        await rt.db.query(`update kit.gdpr_requests set status = 'done', progress = $2::jsonb, batches = batches + $3, rows_deleted = rows_deleted + $4,
+        const left = Object.entries(result.shopless).map(([model, n]) => `${model} ${n}`);
+        const reason = left.length ? `rows this request names were kept because they name no Shop: ${left.join(", ")}. Fill in the Shop of each, or delete it by hand, and replay the delivery` : null;
+        await rt.db.query(`update kit.gdpr_requests set status = $7, reason = $8, progress = $2::jsonb, batches = batches + $3, rows_deleted = rows_deleted + $4,
               rows_anonymised = rows_anonymised + $5, files_deleted = files_deleted + $6,
-              started_at = coalesce(started_at, received_at), finished_at = now(), updated_at = now() where id = $1`, [row.id, JSON.stringify({ deleted: addCounts(before.deleted, result.deleted), anonymised: addCounts(before.anonymised, result.anonymised), ...(handled ? { deliveries: handled } : {}) }), result.batches, rows, anon, result.files]);
-        logger.info({ deleted: result.deleted, anonymised: result.anonymised, files: result.files, deliveries }, "gdpr: customers/redact done");
+              started_at = coalesce(started_at, received_at), finished_at = now(), updated_at = now() where id = $1`, [row.id, JSON.stringify({ deleted: addCounts(before.deleted, result.deleted), anonymised: addCounts(before.anonymised, result.anonymised), ...(handled ? { deliveries: handled } : {}) }), result.batches, rows, anon, result.files, reason ? "halted" : "done", reason]);
+        if (reason)
+            logger.error({ reason }, "gdpr: customers/redact halted: rows the request names remain, and a person has to settle them");
+        logger.info({ deleted: result.deleted, anonymised: result.anonymised, files: result.files, deliveries }, reason ? "gdpr: customers/redact deleted the rest" : "gdpr: customers/redact done");
     };
     const shopRedact = async (ctx) => {
         const rt = runtimeFor(runtimes, ctx);

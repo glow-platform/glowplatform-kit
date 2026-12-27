@@ -7,7 +7,7 @@ const SEVERITY = {
     error: "ERROR",
     fatal: "CRITICAL",
 };
-export function cloudLogger({ appId, release, env }, destination) {
+export function cloudLogger({ appId, release, env, logTo }, destination = logTo === "stderr" ? process.stderr : undefined) {
     return pino({
         level: env.LOG_LEVEL ?? "info",
         messageKey: "message",

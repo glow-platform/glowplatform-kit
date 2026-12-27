@@ -7,9 +7,13 @@ export const POOL_MAX_LIFETIME_SECONDS = 45 * 60;
 export const CONNECT_TIMEOUT_MS = 5_000;
 export const POOL_WARMUP_TIMEOUT_MS = 2_000;
 export const QUERY_TIMEOUT_MS = 35_000;
+const CONNECT_CLOCK_FACTOR = 3;
+const CONNECT_CLOCK_MIN_MS = 3_000;
 export const KEEPALIVE_INITIAL_DELAY_MS = 10_000;
 export const IDLE_CHECK_AFTER_MS = 1_000;
 export const IDLE_CHECK_TIMEOUT_MS = 1_000;
+const RUNNING_STEPS = 4;
+const MAX_TIMER_MS = 2_147_483_647;
 const QUERY_READ_TIMEOUT = "Query read timeout";
 export function isQueryTimeout(error) {
     return error instanceof Error && error.message === QUERY_READ_TIMEOUT;
@@ -111,6 +115,7 @@ export async function createDatabase(host, ctx, logger) {
         return unavailableDatabase(error);
     }
     let pool;
+    let take;
     let opening;
     let lastError;
     let failures = 0;
@@ -130,13 +135,18 @@ export async function createDatabase(host, ctx, logger) {
                 const config = mergePoolConfig(core, await host.databaseConfig(ctx));
                 if (ended)
                     throw new Error("the database pool is closed");
-                const created = new pg.Pool(config);
+                const opened = runningTimePool(config);
+                const created = opened.pool;
                 created.on("error", connectionLost);
-                created.on("connect", (client) => void lastUsed.set(client, performance.now()));
+                created.on("connect", (client) => {
+                    client.on("error", () => { });
+                    lastUsed.set(client, performance.now());
+                });
                 created.on("release", (_err, client) => void lastUsed.set(client, performance.now()));
                 if (failures)
                     logger.info({ attempts: failures + 1 }, "database configured after retrying");
                 pool = created;
+                take = opened;
                 lastError = undefined;
                 failures = 0;
                 return created;
@@ -162,18 +172,19 @@ export async function createDatabase(host, ctx, logger) {
     };
     await warmPool();
     const connect = async () => {
-        const ready = await open();
+        await open();
+        const deadline = performance.now() + take.clockMs;
         for (let blackHole = false;;) {
             let client;
             try {
-                client = await ready.connect();
+                client = await take.checkout(deadline);
             }
             catch (error) {
                 throw markFromDatabase(new PoolAcquisitionError(error));
             }
             if (performance.now() - (lastUsed.get(client) ?? -Infinity) < IDLE_CHECK_AFTER_MS)
                 return client;
-            const lost = await checkIdle(client, blackHole);
+            const lost = await checkIdle(client, blackHole, deadline);
             if (!lost)
                 return client;
             blackHole ||= isQueryTimeout(lost);
@@ -192,13 +203,14 @@ export async function createDatabase(host, ctx, logger) {
         },
     };
 }
-async function checkIdle(client, giveUp) {
+async function checkIdle(client, giveUp, deadline) {
     const sink = () => { };
     client.on("error", sink);
     try {
         if (giveUp)
             throw new Error("not checked: another idle connection did not answer");
-        await client.query({ text: "select 1", query_timeout: IDLE_CHECK_TIMEOUT_MS });
+        const answer = client.query({ text: "select 1", query_timeout: MAX_TIMER_MS });
+        await answerWhileRunning(answer, deadline);
         client.off("error", sink);
         return null;
     }
@@ -206,6 +218,94 @@ async function checkIdle(client, giveUp) {
         client.release(error);
         return error;
     }
+}
+function afterRunning(ms, deadline, expired) {
+    let left = RUNNING_STEPS;
+    let over = false;
+    let timer;
+    let last = false;
+    const nextStep = () => {
+        const untilDeadline = deadline - performance.now();
+        last = untilDeadline <= 0;
+        return setTimeout(step, last ? ms / RUNNING_STEPS : Math.min(ms / RUNNING_STEPS, untilDeadline));
+    };
+    const step = () => {
+        left -= 1;
+        if (left > 0 && !last)
+            timer = nextStep();
+        else
+            setImmediate(() => void (over || expired()));
+    };
+    timer = nextStep();
+    return () => {
+        over = true;
+        clearTimeout(timer);
+    };
+}
+function answerWhileRunning(answer, deadline) {
+    return new Promise((resolve, reject) => {
+        const callOff = afterRunning(IDLE_CHECK_TIMEOUT_MS, deadline, () => reject(new Error(QUERY_READ_TIMEOUT)));
+        answer.then(() => resolve(), reject).finally(callOff);
+    });
+}
+function runningTimePool(config) {
+    const limitMs = config.connectionTimeoutMillis ?? 0;
+    if (!limitMs) {
+        const pool = new pg.Pool(config);
+        return { pool, clockMs: Infinity, checkout: () => pool.connect() };
+    }
+    const clockMs = Math.max(CONNECT_CLOCK_MIN_MS, limitMs * CONNECT_CLOCK_FACTOR);
+    let callersDeadline;
+    class RunningTimeClient extends pg.Client {
+        connect(callback) {
+            let timedOut = false;
+            const callOff = afterRunning(limitMs, callersDeadline ?? performance.now() + clockMs, () => {
+                timedOut = true;
+                this.connection.stream.destroy();
+            });
+            return super.connect((error) => {
+                callOff();
+                const cause = error && timedOut ? new Error("Connection terminated due to connection timeout", { cause: error }) : error;
+                callback(cause);
+            });
+        }
+    }
+    const pool = new pg.Pool({ ...config, connectionTimeoutMillis: 0, Client: RunningTimeClient });
+    const max = pool.options.max ?? POOL_DEFAULT_MAX;
+    const checkout = (deadline) => {
+        if (pool.totalCount < max && pool.idleCount === 0) {
+            callersDeadline = deadline;
+            try {
+                return pool.connect();
+            }
+            finally {
+                callersDeadline = undefined;
+            }
+        }
+        return new Promise((resolve, reject) => {
+            let gaveUp = false;
+            const taken = (error, client) => {
+                callOff();
+                if (gaveUp)
+                    client?.release();
+                else if (error)
+                    reject(error);
+                else
+                    resolve(client);
+            };
+            const callOff = afterRunning(limitMs, deadline, () => {
+                const queue = pool._pendingQueue;
+                const at = queue.findIndex((item) => item.callback === taken);
+                if (at >= 0)
+                    queue.splice(at, 1);
+                else
+                    gaveUp = true;
+                reject(new Error("timeout exceeded when trying to connect"));
+            });
+            pool.connect(taken);
+        });
+    };
+    return { pool, clockMs, checkout };
 }
 async function runQuery(connect, text, params, options = {}) {
     const client = await connect();

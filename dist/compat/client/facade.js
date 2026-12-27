@@ -1,8 +1,24 @@
 import { clientErrorOf, GadgetNotFoundError } from "./errors.js";
 import { GadgetRecord, GadgetRecordList, liveKey } from "./records.js";
-import { DEFAULT_PAGE_SIZE, encodeSelect, hydrate } from "./wire.js";
+import { DEFAULT_PAGE_SIZE, encodeSelect, hydrate, overTheWire } from "./wire.js";
 export const ACTION_REF = Symbol.for("glow-kit/actionRef");
 export const LIVE_INTERVAL_MS = Symbol.for("glow-kit/liveIntervalMs");
+export const SHARED_READS = Symbol.for("glow-kit/sharedReads");
+function shareCalls(call) {
+    const sent = new Map();
+    return async (request) => {
+        const key = JSON.stringify(request);
+        let entry = sent.get(key);
+        if (!entry) {
+            sent.set(key, (entry = { reply: call(request), callers: 0 }));
+            queueMicrotask(() => sent.delete(key));
+        }
+        const { reply } = entry;
+        entry.callers += 1;
+        const body = await reply;
+        return entry.callers > 1 ? overTheWire(body) : body;
+    };
+}
 export function pluralOf(model) {
     if (/[^aeiou]y$/.test(model))
         return `${model.slice(0, -1)}ies`;
@@ -22,11 +38,12 @@ export function createClient(transport, options = {}) {
             return null;
         return new GadgetRecord(hydrate(data, hydrations));
     };
+    const client = {};
     const modelCache = new Map();
     const model = (name) => {
         let m = modelCache.get(name);
         if (!m)
-            modelCache.set(name, (m = modelManager(name, call, toRecord, options)));
+            modelCache.set(name, (m = modelManager(name, call, toRecord, options, client)));
         return m;
     };
     const globalCache = new Map();
@@ -42,7 +59,7 @@ export function createClient(transport, options = {}) {
                 fn = new Proxy(g, {
                     get(_target, key) {
                         if (key === ACTION_REF)
-                            return { kind: "global", action: prop };
+                            return Object.defineProperty({ kind: "global", action: prop }, "client", { value: client });
                         return model(prop)[key];
                     },
                 });
@@ -58,7 +75,7 @@ function encodeArgs(args) {
     const { live: _live, ...rest } = args;
     return rest.select ? { ...rest, select: encodeSelect(rest.select) } : rest;
 }
-function modelManager(name, call, toRecord, options) {
+function modelManager(name, call, toRecord, options, client) {
     const findMany = async (args) => {
         const { data, hydrations } = await call({ op: "findMany", model: name, args: encodeArgs(args) });
         const page = data;
@@ -105,11 +122,14 @@ function modelManager(name, call, toRecord, options) {
             await call({ op: "deleteMany", model: name, args: encodeArgs(args) });
         };
     }
+    let shared;
     const actionCache = new Map();
     const manager = new Proxy(base, {
         get(target, key) {
             if (key === LIVE_INTERVAL_MS)
                 return options.liveIntervalMs ?? 2000;
+            if (key === SHARED_READS)
+                return (shared ??= modelManager(name, shareCalls(call), toRecord, options, client));
             if (typeof key === "symbol")
                 return undefined;
             if (key in target)
@@ -153,6 +173,7 @@ function modelManager(name, call, toRecord, options) {
             }
             const ref = { kind: "model", model: name, action: bulk ? key : key };
             Object.defineProperty(ref, "manager", { value: manager });
+            Object.defineProperty(ref, "client", { value: client });
             Object.defineProperty(fn, ACTION_REF, { value: ref });
             actionCache.set(key, fn);
             return fn;

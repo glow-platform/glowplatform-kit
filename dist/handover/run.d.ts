@@ -12,9 +12,10 @@ export declare const BOUNDARIES: readonly Boundary[];
 /**
  * `not_found`: a Shop the caller named that the Source does not list and the Kit holds no token for (a mistyped
  * domain, say); the run is not complete. `not_on_source`: the Source does not list it but the Kit holds its token:
- * it installed on the Kit after the move, so there is nothing to hand over.
+ * it installed on the Kit after the move, so there is nothing to hand over. `redacted`: a shop/redact erased its data
+ * here, or began to and has not finished, and the Kit holds no token for it; the Source's old one is not brought back.
  */
-export type Skipped = "verified" | "not_installed" | "not_found" | "not_on_source" | "bad_domain";
+export type Skipped = "verified" | "not_installed" | "not_found" | "not_on_source" | "bad_domain" | "redacted";
 export interface ShopReport {
     shop: string;
     /** The state after this run (what kit.token_handover holds). */

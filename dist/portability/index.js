@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-const SKIP_DIRS = new Set(["node_modules", "dist", "build", ".git", ".gadget", "coverage", ".claude", ".next", ".turbo"]);
+const SKIP_DIRS = new Set(["node_modules", "dist", "build", ".glow-kit", ".git", ".gadget", "coverage", ".claude", ".next", ".turbo"]);
 export const FORBIDDEN_IMPORTS = [
     { rule: "cloud-sql-library", test: /cloud-?sql/i, why: "Cloud SQL libraries belong to the Host adapter; App code uses DATABASE_URL", dependency: true },
     { rule: "secret-manager-library", test: /secrets?-?manager/i, why: "secrets arrive as env vars; App code never calls Secret Manager", dependency: true },

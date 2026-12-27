@@ -6,6 +6,11 @@ export interface HostContext {
     appId: string;
     release: string;
     env: Env;
+    /**
+     * Where createLogger writes: stdout unless this says stderr. The one-off commands set it, because their stdout is
+     * their output (#540).
+     */
+    logTo?: "stderr";
 }
 /** Headers as Node gives them (lower-cased names). */
 export type RequestHeaders = Readonly<Record<string, string | string[] | undefined>>;
