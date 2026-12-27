@@ -185,6 +185,8 @@ export const errors = {
     },
     selectNotObject: (select) => graphql(400, `select must be an object, got ${Array.isArray(select) ? "an array" : `a ${typeof select}`}`),
     permissionDenied: (role, verb, model) => graphql(403, `GGT_PERMISSION_DENIED: The \`${role}\` role cannot ${verb} \`${model}\` records. To allow this, grant access in your app's permissions. To learn more: https://docs.gadget.dev/guides/access-control.`, "GGT_PERMISSION_DENIED"),
+    recordOfAnotherShop: () => graphql(403, "GGT_PERMISSION_DENIED: This record does not belong to the current shop.", "GGT_PERMISSION_DENIED"),
+    recordShopUnknown: (field) => graphql(403, `GGT_PERMISSION_DENIED: preventCrossShopDataAccess cannot tell which shop this record belongs to: it has no \`${field}\` or \`${field}Id\`. Select \`${field}Id\` when you read the record.`, "GGT_PERMISSION_DENIED"),
     shopFieldsProtected: (role, verb, fields) => graphql(403, `GGT_PERMISSION_DENIED: The \`${role}\` role cannot ${verb} \`shopifyShop\`${fields.length ? ` fields ${fields.map((f) => `\`${f}\``).join(", ")}` : " records"}. Shop identity and the fields Shopify owns (the model's \`shopify\` block) are written by the backend only, whatever the permissions file says.`, "GGT_PERMISSION_DENIED"),
     permissionDeniedGlobalAction: (role, action) => graphql(403, `GGT_PERMISSION_DENIED: The \`${role}\` role cannot run the \`${action}\` action. To allow this, grant access in your app's permissions. To learn more: https://docs.gadget.dev/guides/access-control.`, "GGT_PERMISSION_DENIED"),
     invalidApiKey: () => graphql(403, "GGT_INVALID_API_KEY: Invalid API key. Please ensure you're passing an API Key directly copied from the Gadget Editor, which is a string starting with `<gadget-api-key-prefix>`."),

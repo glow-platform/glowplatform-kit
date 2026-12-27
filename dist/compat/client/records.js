@@ -121,3 +121,6 @@ export class GadgetRecordList extends Array {
         return [...this];
     }
 }
+export function liveKey(value) {
+    return JSON.stringify(value instanceof GadgetRecordList ? [value, value.pagination.pageInfo] : value);
+}

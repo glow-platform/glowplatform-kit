@@ -1,7 +1,7 @@
 import type { FileStore } from "../files/index.js";
 import type { CustomerHashKey } from "../gdpr/customer-hash.js";
 import type { RedactionPlan } from "../gdpr/map.js";
-import { type ExportDatabase, type ExportEvent, type ExportManifest, type ExportReport, type ExportSource, type NotSeenRow } from "./types.js";
+import { type ExportDatabase, type ExportEvent, type ExportManifest, type ExportReport, type ExportSource, type NotSeenRow, type RedactedInstalledShop } from "./types.js";
 export declare const DEFAULT_PAGE_SIZE = 250;
 export interface ExportOptions {
     /** The Kit App id (one export_progress row set per App). */
@@ -26,6 +26,13 @@ export interface ExportOptions {
         model: string;
         id: string;
     }>;
+    /**
+     * Resume an unfinished pass only when it began at or after this moment (glow-kit#456). An older one is given up and
+     * a new pass reads every model again. A cutover passes the moment its Source went quiet: a pass from before it can
+     * hold rows that changed since, in models it had finished and would not read again. Repeating the same moment on
+     * each run still resumes the pass it started, so a run that stops at a limit goes on from there.
+     */
+    passSince?: Date;
     /** Stop once this many source rows have been read in this run. */
     maxRows?: number;
     /** Stop once the source has made this many requests in this run. */
@@ -50,6 +57,8 @@ export interface ExportOptions {
      * never log them.
      */
     onNotSeen?: (model: string, rows: NotSeenRow[]) => void | Promise<void>;
+    /** The Shops the report counts in `redactedInstalledShops`, when there are any. For the operator's own eyes: never log them. */
+    onRedactedInstalled?: (shops: RedactedInstalledShop[]) => void | Promise<void>;
     /**
      * Runs once the run lock is held, before anything else touches the database
      * or the source (the CLI counts and checks its estimate here, so a run that

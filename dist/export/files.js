@@ -112,16 +112,19 @@ export async function kitShopIdFor(db, manifest, plan, recordId) {
 export async function planFiles(tx, opts) {
     const { app, plan } = opts;
     const pending = [];
+    const empty = new Map();
     let planned = 0;
     let skipped = 0;
-    let unscoped = 0;
     for (const row of opts.rows) {
         const recordId = String(row.id);
         const shopId = opts.shopIds.get(recordId) ?? null;
         for (const f of plan.files) {
             const raw = rawFile(row[f.field]);
-            if (!raw)
+            if (!raw) {
+                if (row[f.field] === null)
+                    empty.set(f, [...(empty.get(f) ?? []), recordId]);
                 continue;
+            }
             const fileName = raw.fileName;
             const destKey = shopId === null ? null : fileKey({ model: plan.model, shopId, recordId, fileName: fileName ?? undefined, public: f.public });
             const res = await tx.query(`insert into kit.file_migration (app, model, record_id, field, shop_id, source, dest_key, file_name, mime_type, expected_size, status)
@@ -146,11 +149,7 @@ export async function planFiles(tx, opts) {
                     continue;
                 }
             }
-            if (row0.status === "unscoped") {
-                unscoped++;
-                continue;
-            }
-            if (row0.status === "done" || row0.status === "redacted" || row0.status === "row_gone" || row0.dest_key === null || shopId === null)
+            if (row0.status === "done" || row0.status === "redacted" || row0.status === "row_gone" || row0.status === "unscoped" || row0.dest_key === null || shopId === null)
                 continue;
             pending.push({
                 recordId,
@@ -165,7 +164,14 @@ export async function planFiles(tx, opts) {
             });
         }
     }
-    return { pending, planned, skipped, unscoped };
+    let cleared = 0;
+    let settled = 0;
+    for (const [f, ids] of empty) {
+        const out = await clearFiles(tx, { app, plan, idType: opts.idType }, f, ids, opts.copiedBefore ?? "infinity");
+        cleared += out.cleared;
+        settled += out.settled;
+    }
+    return { pending, planned, skipped, cleared, settled };
 }
 class DownloadStatusError extends Error {
 }
@@ -205,6 +211,48 @@ function describeError(error) {
     return `${String(e?.message ?? error)}${cause}`.replace(/\?[^\s"']*/g, "?…").slice(0, 500);
 }
 const isExpiredStatus = (status) => status === 400 || status === 401 || status === 403;
+export async function takeFiles(tx, ctx, rows) {
+    const table = q(ctx.plan.table);
+    const digest = filesDigest(ctx.plan, "t");
+    if (!rows.length || !digest)
+        return 0;
+    let cleared = 0;
+    for (const f of ctx.plan.files) {
+        const col = q(f.column);
+        const empty = rows.filter((r) => r[f.field] === null).map((r) => String(r.id));
+        const held = rows.filter((r) => rawFile(r[f.field])).map((r) => String(r.id));
+        if (empty.length) {
+            const res = await tx.query(`update ${table} t set ${col} = null where t."id" = any($1::text[]::${ctx.idType}[]) and t.${col} is not null returning 1`, [empty]);
+            cleared += res.rows.length;
+            await tx.query(`delete from kit.file_migration where app = $1 and model = $2 and field = $3 and record_id = any($4::text[])`, [ctx.app, ctx.plan.model, f.field, empty]);
+        }
+        if (held.length) {
+            await tx.query(`delete from kit.file_migration m where m.app = $1 and m.model = $2 and m.field = $3 and m.record_id = any($4::text[])
+           and not exists (select 1 from ${table} t where t."id" = m.record_id::${ctx.idType} and m.status = 'done' and t.${col} ->> 'key' = m.dest_key)`, [ctx.app, ctx.plan.model, f.field, held]);
+        }
+    }
+    await tx.query(`update kit.export_row l set files = ${digest} from ${table} t
+      where l.app = $1 and l.model = $2 and l.record_id = any($3::text[]) and t."id" = any($3::text[]::${ctx.idType}[]) and l.record_id = t."id"::text`, [ctx.app, ctx.plan.model, rows.map((r) => String(r.id))]);
+    return cleared;
+}
+async function clearFiles(tx, ctx, f, ids, runStart) {
+    const where = `m.app = $1 and m.model = $2 and m.field = $3 and m.record_id = any($4::text[])`;
+    const params = [ctx.app, ctx.plan.model, f.field, ids];
+    const gone = await tx.query(`delete from kit.file_migration m where ${where} and m.status <> 'done'
+     returning m.status in ('failed', 'crc_mismatch', 'conflict') and m.updated_at >= $5::timestamptz as tried`, [...params, runStart]);
+    const col = q(f.column);
+    const digest = filesDigest(ctx.plan, "t");
+    const res = await tx.query(`with w as (
+       update ${q(ctx.plan.table)} t set ${col} = null
+         from kit.file_migration m, kit.export_row r
+        where ${where} and m.status = 'done' and t."id" = m.record_id::${ctx.idType} and t.${col} ->> 'key' = m.dest_key
+          and r.app = m.app and r.model = m.model and r.record_id = m.record_id and r.files is not distinct from ${digest}
+       returning t."id"::text as id, ${digest} as files),
+     l as (update kit.export_row r set files = w.files from w where r.app = $1 and r.model = $2 and r.record_id = w.id),
+     d as (delete from kit.file_migration m using w where ${where} and m.record_id = w.id)
+     select count(*)::text as n from w`, params);
+    return { cleared: Number(res.rows[0]?.n ?? 0), settled: gone.rows.filter((r) => r.tried).length };
+}
 async function setPointer(tx, ctx, f, value) {
     const table = q(ctx.plan.table);
     const col = q(f.column);

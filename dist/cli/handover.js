@@ -166,6 +166,10 @@ export async function handoverCommand(argv, deps = {}) {
             return 1;
         if (c.pending || c.imported || c.refreshed)
             return 1;
+        if (c.skipped_not_found) {
+            err(`handover-tokens: ${c.skipped_not_found} Shop(s) named by --shop were not found: nothing was handed over for them; check the domain\n`);
+            return 1;
+        }
         if (c.needs_exchange) {
             err(`handover-tokens: ${c.needs_exchange} Shop(s) need the merchant to reopen the App (Shopify retired the Kit's refresh token: invalid_grant); run this again after they have\n`);
             return 4;

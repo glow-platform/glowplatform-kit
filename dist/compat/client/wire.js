@@ -1,6 +1,7 @@
 export const RPC_PATH = "/_kit/rpc";
 export const FIELD_ARGS = Symbol.for("gadget/fieldArgs");
 export const FIELD_ARGS_KEY = "$args";
+export const DEFAULT_PAGE_SIZE = 50;
 export const JOB_RESULT_MAX_WAIT_MS = 25_000;
 export const BROWSER_ENQUEUE_MAX_RETRIES = 10;
 export function encodeSelect(select) {

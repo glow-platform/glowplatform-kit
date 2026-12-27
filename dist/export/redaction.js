@@ -1,7 +1,7 @@
 import { storedCustomerHashes, hashCustomerValue } from "../gdpr/customer-hash.js";
 import { customerOf, SHOP_REQUEST_LOCK } from "../gdpr/redact.js";
 import { readInstallState } from "../gdpr/state.js";
-import { columnValue, ExportPlanError, quoteIdent as q } from "./rows.js";
+import { columnValue, ExportPlanError, planModel, quoteIdent as q } from "./rows.js";
 export async function shopRootOf(db, manifest) {
     const rootName = Object.keys(manifest.models).find((m) => manifest.models[m].scope.scope === "root");
     if (!rootName)
@@ -305,16 +305,21 @@ export async function unappliedGadgetRedactions(db, manifest, hashKeys) {
     const m = manifest.models.shopifyGdprRequest;
     if (!m || !m.columns.topic || !m.columns.payload)
         return [];
-    const present = await db.query(`select to_regclass($1) is not null as gadget, to_regclass('kit.gdpr_requests') is not null as kit`, [q(m.table)]);
+    const present = await db.query(`select to_regclass($1) is not null as gadget, to_regclass('kit.gdpr_requests') is not null as kit,
+            coalesce(has_table_privilege(to_regclass('kit.shop_uninstall_stamps'), 'SELECT'), false) as stamps`, [q(m.table)]);
     if (!present.rows[0]?.gadget)
         return [];
     const shopCol = m.scope.scope === "shop" ? m.columns[m.scope.column]?.column : undefined;
-    const gadget = await db.query(`select "id"::text as id, ${q(m.columns.topic.column)} as topic, ${q(m.columns.payload.column)} as payload, ${shopCol ? `${q(shopCol)}::text` : "null::text"} as shop_id
+    const created = m.columns.createdAt?.column;
+    const gadget = await db.query(`select "id"::text as id, ${q(m.columns.topic.column)} as topic, ${q(m.columns.payload.column)} as payload, ${shopCol ? `${q(shopCol)}::text` : "null::text"} as shop_id,
+            ${created ? `extract(epoch from ${q(created)})::float8 * 1000` : "null::float8"} as at_ms
        from ${q(m.table)} where ${q(m.columns.topic.column)} in ('shop/redact', 'customers/redact') order by "id"`);
     if (!gadget.rows.length)
         return [];
     const kit = present.rows[0]?.kit
-        ? (await db.query(`select topic, shop_id::text as shop_id, lower(shop_domain) as domain, payload from kit.gdpr_requests where status = 'done' and topic in ('shop/redact', 'customers/redact')`)).rows
+        ? (await db.query(`select webhook_id, topic, shop_id::text as shop_id, lower(shop_domain) as domain, payload,
+                  extract(epoch from coalesce(finished_at, received_at))::float8 * 1000 as done_ms
+             from kit.gdpr_requests where status = 'done' and topic in ('shop/redact', 'customers/redact')`)).rows
         : [];
     const asObject = (v) => {
         if (typeof v === "string") {
@@ -328,18 +333,40 @@ export async function unappliedGadgetRedactions(db, manifest, hashKeys) {
         return v && typeof v === "object" && !Array.isArray(v) ? v : {};
     };
     const idOf = (v) => (typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "string" && /^\d+$/.test(v.trim()) ? v.trim() : null);
+    const root = await shopRootOf(db, manifest);
+    const backSince = async (purges) => {
+        if (!present.rows[0]?.stamps)
+            return true;
+        const ids = purges.map((k) => k.shop_id).filter((id) => id !== null);
+        const domains = purges.map((k) => k.domain);
+        const again = await db.query(`select 1 from kit.shop_uninstall_stamps where shop_domain = any($1::text[]) and extract(epoch from uninstalled_at)::float8 * 1000 > $2::float8`, [
+            domains,
+            Math.max(...purges.map((k) => Number(k.done_ms))),
+        ]);
+        if (again.rows.length)
+            return true;
+        if (!root?.state)
+            return false;
+        const shops = await db.query(`select ${q(root.state)}::text as state from ${q(root.table)} where ${q(root.id)}::text = any($1::text[])${root.domain ? ` or lower(${q(root.domain)}) = any($2::text[])` : ""}`, root.domain ? [ids, domains] : [ids]);
+        return shops.rows.some((s) => shopInstalled(s.state));
+    };
     const out = [];
     for (const g of gadget.rows) {
         const payload = asObject(g.payload);
         const shopId = g.shop_id ?? idOf(payload.shop_id);
         const shopDomain = typeof payload.shop_domain === "string" && payload.shop_domain ? payload.shop_domain.toLowerCase() : null;
         const sameShop = (k) => (shopId !== null && k.shop_id === shopId) || (shopDomain !== null && k.domain === shopDomain);
-        let applied = kit.some((k) => k.topic === "shop/redact" && sameShop(k));
+        const purges = kit.filter((k) => k.topic === "shop/redact" && sameShop(k));
+        let applied = purges.some((k) => g.at_ms !== null && Number(g.at_ms) <= Number(k.done_ms));
+        if (!applied && purges.length && g.topic === "customers/redact")
+            applied = !(await backSince(purges));
         if (!applied && g.topic === "customers/redact") {
             const who = customerOf(payload, "orders_to_redact");
             applied = kit.some((k) => {
                 if (k.topic !== "customers/redact" || !sameShop(k))
                     return false;
+                if (k.webhook_id === `gadget-gdpr-${g.id}`)
+                    return true;
                 const kp = asObject(k.payload);
                 const kw = customerOf(kp, "orders_to_redact");
                 if (!who.orders.every((o) => kw.orders.includes(o)))
@@ -355,4 +382,40 @@ export async function unappliedGadgetRedactions(db, manifest, hashKeys) {
             out.push({ id: g.id, topic: g.topic, shopId, shopDomain });
     }
     return out;
+}
+export async function redactedInstalledShops(db, source, manifest, root, pageSize) {
+    const name = Object.keys(manifest.models).find((m) => manifest.models[m].scope.scope === "root");
+    if (!name || !root || !(await gdprTablePresent(db)))
+        return [];
+    const done = await db.query(`select distinct shop_id::text as shop_id, lower(shop_domain) as domain from kit.gdpr_requests where topic = 'shop/redact' and status = 'done'`);
+    if (!done.rows.length)
+        return [];
+    const plan = planModel(manifest, name);
+    const state = plan.columns.find((c) => c.column === root.state);
+    const domain = plan.columns.find((c) => c.column === root.domain);
+    if (!state)
+        return [];
+    const ids = new Set(done.rows.map((r) => r.shop_id));
+    const domains = new Set(done.rows.map((r) => r.domain));
+    const found = [];
+    let after = null;
+    for (;;) {
+        const page = await source.listPage(name, { first: pageSize, after, select: ["id", state.source, ...(domain ? [domain.source] : [])] });
+        for (const row of page.rows) {
+            const d = domain ? (textOf(domain, row)?.toLowerCase() ?? null) : null;
+            if ((ids.has(String(row.id)) || (d !== null && domains.has(d))) && shopInstalled(textOf(state, row)))
+                found.push({ id: String(row.id), domain: d });
+        }
+        if (!page.hasNextPage || !page.endCursor)
+            break;
+        after = page.endCursor;
+    }
+    if (!found.length)
+        return found;
+    const numeric = /^\d+$/;
+    const idList = found.map((s) => s.id).filter((i) => !(root.idType === "bigint" || root.idType === "integer") || numeric.test(i));
+    const kit = await db.query(`select s.${q(root.id)}::text as id, ${root.state ? `s.${q(root.state)}::text` : "null::text"} as state, ${root.domain ? `lower(s.${q(root.domain)})` : "null::text"} as domain
+       from ${q(root.table)} s where s.${q(root.id)} = any($1::text[]::${root.idType}[])${root.domain ? ` or lower(s.${q(root.domain)}) = any($2::text[])` : ""}`, root.domain ? [idList, found.map((s) => s.domain).filter((d) => d !== null)] : [idList]);
+    const back = kit.rows.filter((k) => shopInstalled(k.state));
+    return found.filter((s) => !back.some((k) => k.id === s.id || (s.domain !== null && k.domain === s.domain)));
 }

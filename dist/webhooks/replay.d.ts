@@ -25,9 +25,11 @@ export declare const BULK_REPLAY_MAX = 10000;
 export interface BulkReplayDeps extends ReplayDeps {
     /** The id of the App whose database `db` is, and whose handlers `handlerFor` returns. */
     appId: string;
+    /** The Platform id this process runs as (platformAppIdOfCommand), which names its `a_<id>` database; null or absent: not known. */
+    platformId?: string | null;
 }
 export interface BulkReplaySelection {
-    /** The App the rows belong to: must be deps.appId (and the database's, for a Platform `a_<id>` database). */
+    /** The App the rows belong to: must be deps.appId, the defineApp id (a Platform `a_<id>` database is checked too, against deps.platformId when known). */
     app: string;
     /**
      * A SQLSTATE ("22001") or a class ("22") that the row's last_error names ("SQLSTATE 22001 (...)"), or a named

@@ -127,6 +127,7 @@ export class GcsFileStore {
     #deleteConcurrency;
     #chunk;
     #signed = new Map();
+    #signing = new Map();
     #requestMs;
     #deadlineMs;
     #signMs;
@@ -601,6 +602,14 @@ export class GcsFileStore {
         const hit = this.#signed.get(cacheKey);
         if (hit && hit.expiresAt.getTime() - this.#now() > (ttl * 1000) / 2)
             return hit;
+        let signing = this.#signing.get(cacheKey);
+        if (!signing) {
+            signing = this.#signNew(cacheKey, key, ttl, opts).finally(() => this.#signing.delete(cacheKey));
+            this.#signing.set(cacheKey, signing);
+        }
+        return signing;
+    }
+    async #signNew(cacheKey, key, ttl, opts) {
         const headers = {};
         const query = {};
         let method;

@@ -1139,6 +1139,35 @@ const [{ data }] = useFindMany(api.widget, { first: 50, filter: { active: { equa
 **Verify.** A test of the screen's data, or the admin on a dev App, shows the
 same rows.
 
+### `unsized-read`
+
+**Find it.** Assess prints each `findMany`, `useFindMany` and nested list that
+does not say how many rows it wants. `glow-kit check-reads` prints the same ones,
+and the reads it could not follow.
+
+**On Gadget.** The read returned 50 rows at most, and said nothing about the
+rest.
+
+**On the Kit.** The same, with one warning in the App's log for each model when
+rows were left out. The move does not cause this mistake, and does not repair it.
+
+**Fix.** Ask what the code does with the rows. When it needs all of them, read
+every page. When a stated number is enough, state it. When 50 is always enough,
+mark the line with the reason. Do not add `first: 250` only to quiet the check:
+that moves the mistake to row 251.
+
+```ts
+// Before
+const sent = await api.emailLog.findMany({ filter: { shopId: { equals: shopId } } });
+// After
+let page = await api.emailLog.findMany({ first: 250, filter: { shopId: { equals: shopId } } });
+const sent = [...page];
+while (page.hasNextPage) sent.push(...(page = await page.nextPage()));
+```
+
+**Verify.** `glow-kit check-reads` exits 0, and a test with 51 rows or more
+reaches the last one.
+
 ### `connection`
 
 **Find it.** Assess prints a Gadget connection other than Shopify (OpenAI,

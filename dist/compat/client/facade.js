@@ -1,6 +1,6 @@
 import { clientErrorOf, GadgetNotFoundError } from "./errors.js";
-import { GadgetRecord, GadgetRecordList } from "./records.js";
-import { encodeSelect, hydrate } from "./wire.js";
+import { GadgetRecord, GadgetRecordList, liveKey } from "./records.js";
+import { DEFAULT_PAGE_SIZE, encodeSelect, hydrate } from "./wire.js";
 export const ACTION_REF = Symbol.for("glow-kit/actionRef");
 export const LIVE_INTERVAL_MS = Symbol.for("glow-kit/liveIntervalMs");
 export function pluralOf(model) {
@@ -63,7 +63,11 @@ function modelManager(name, call, toRecord, options) {
         const { data, hydrations } = await call({ op: "findMany", model: name, args: encodeArgs(args) });
         const page = data;
         const records = page.records.map((r) => toRecord(r, hydrations));
-        return GadgetRecordList.build(records, page.pageInfo, (cursor) => findMany({ ...args, after: cursor.after, before: cursor.before, ...(cursor.before ? { first: undefined, last: args?.first ?? args?.last } : {}) }));
+        return GadgetRecordList.build(records, page.pageInfo, (cursor) => {
+            const size = args?.first ?? args?.last;
+            const back = cursor.before !== undefined;
+            return findMany({ ...args, after: cursor.after, before: cursor.before, first: back ? undefined : size, last: back ? (size ?? DEFAULT_PAGE_SIZE) : undefined });
+        });
     };
     const findOne = async (id, args) => {
         const { data, hydrations } = await call({ op: "findOne", model: name, id: String(id), args: encodeArgs(args) });
@@ -170,7 +174,7 @@ function poll(read, intervalMs) {
                 if (stopped)
                     break;
                 const value = await read();
-                const key = JSON.stringify(value);
+                const key = liveKey(value);
                 if (key !== last) {
                     last = key;
                     return { value, done: false };

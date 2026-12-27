@@ -95,6 +95,9 @@ export function platformAppIdOf(env) {
     const m = /^a-([a-z][a-z0-9]{2,19})$/.exec(env.K_SERVICE?.trim() ?? "");
     return m ? m[1] : null;
 }
+export function platformAppIdOfCommand(env) {
+    return platformAppIdOf(env) ?? /^a-([a-z][a-z0-9]{2,19})-task$/.exec(env.CLOUD_RUN_JOB?.trim() ?? "")?.[1] ?? null;
+}
 export function checkTopicBelongsToApp(resolved, env) {
     if (devEnvironmentOf(env))
         return;

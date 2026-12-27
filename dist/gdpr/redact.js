@@ -368,12 +368,13 @@ function shopValue(pm) {
     }
     return ref;
 }
+const MAX_BIGINT = 9223372036854775807n;
 export async function namedElsewhere(db, plan, shopId, domain, keys) {
     const out = new Map();
     const byModel = new Map();
     for (const key of keys) {
         const parts = (key.startsWith("public/") ? key.slice("public/".length) : key).split("/");
-        if (parts.length !== 4 || parts[1] !== String(shopId) || !/^\d+$/.test(parts[2]))
+        if (parts.length !== 4 || parts[1] !== String(shopId) || !/^\d+$/.test(parts[2]) || BigInt(parts[2]) > MAX_BIGINT)
             continue;
         const ids = byModel.get(parts[0]) ?? new Map();
         ids.set(parts[2], [...(ids.get(parts[2]) ?? []), key]);
@@ -385,7 +386,7 @@ export async function namedElsewhere(db, plan, shopId, domain, keys) {
             continue;
         const shop = shopValue(pm);
         const params = [String(shopId), [...ids.keys()]];
-        let where = `t.${q(pm.idColumn)}::text = any($2::text[]) and ${shop} is not null and ${shop}::text <> $1::text`;
+        let where = `t.${q(pm.idColumn)} = any($2) and ${shop} is not null and ${shop}::text <> $1::text`;
         if (pm.shopDomain) {
             params.push(domain.toLowerCase());
             where += ` and lower(coalesce(t.${q(pm.shopDomain)}, '')) <> $3::text`;
@@ -492,7 +493,7 @@ export async function redactCustomer(deps, shopId, domain, who) {
                     for (const c of pm.cascade) {
                         if (!c.fileModel)
                             continue;
-                        const kids = await tx.query(`select ${fileSelect(c.idColumn, c.fileColumns)} from ${q(c.table)} where ${q(c.column)}::text = any($1::text[])`, [ids]);
+                        const kids = await tx.query(`select ${fileSelect(c.idColumn, c.fileColumns)} from ${q(c.table)} where ${q(c.column)} = any($1)`, [ids]);
                         for (const r of kids.rows)
                             fileKeys.push([c.model, r.id]);
                         strays.push(...strayKeys(c.model, shopId, kids.rows, c.fileColumns.length));
@@ -508,18 +509,18 @@ export async function redactCustomer(deps, shopId, domain, who) {
                     }
                     out.files += await deleteStrayFiles(deps.files(), strays);
                     for (const c of pm.cascade) {
-                        const del = await tx.query(`delete from ${q(c.table)} where ${q(c.column)}::text = any($1::text[])`, [ids]);
+                        const del = await tx.query(`delete from ${q(c.table)} where ${q(c.column)} = any($1)`, [ids]);
                         if (del.rowCount)
                             out.deleted[c.model] = (out.deleted[c.model] ?? 0) + del.rowCount;
                     }
-                    const del = await tx.query(`delete from ${t} where ${id}::text = any($1::text[]) and ${shopPredicate(pm, "$2", "$3")}`, [ids, shopId, domain.toLowerCase()]);
+                    const del = await tx.query(`delete from ${t} where ${id} = any($1) and ${shopPredicate(pm, "$2", "$3")}`, [ids, shopId, domain.toLowerCase()]);
                     out.deleted[pm.model] = (out.deleted[pm.model] ?? 0) + (del.rowCount ?? 0);
                 }
                 else {
                     const sets = pm.action.anonymise;
                     const values = sets.map(([, v]) => v);
                     const assign = sets.map(([c], i) => `${q(c)} = $${i + 4}`).join(", ");
-                    const upd = await tx.query(`update ${t} set ${assign} where ${id}::text = any($1::text[]) and ${shopPredicate(pm, "$2", "$3")}`, [ids, shopId, domain.toLowerCase(), ...values]);
+                    const upd = await tx.query(`update ${t} set ${assign} where ${id} = any($1) and ${shopPredicate(pm, "$2", "$3")}`, [ids, shopId, domain.toLowerCase(), ...values]);
                     out.anonymised[pm.model] = (out.anonymised[pm.model] ?? 0) + (upd.rowCount ?? 0);
                     cursor = ids[ids.length - 1];
                 }

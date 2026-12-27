@@ -9,7 +9,12 @@ export declare const REFRESHES = 2;
 /** The points a rerun is proven at (a SIGKILL at each is a test). */
 export type Boundary = "read" | "imported" | "refresh1" | "refresh2" | "verify";
 export declare const BOUNDARIES: readonly Boundary[];
-export type Skipped = "verified" | "not_installed" | "not_requested" | "bad_domain";
+/**
+ * `not_found`: a Shop the caller named that the Source does not list and the Kit holds no token for (a mistyped
+ * domain, say); the run is not complete. `not_on_source`: the Source does not list it but the Kit holds its token:
+ * it installed on the Kit after the move, so there is nothing to hand over.
+ */
+export type Skipped = "verified" | "not_installed" | "not_found" | "not_on_source" | "bad_domain";
 export interface ShopReport {
     shop: string;
     /** The state after this run (what kit.token_handover holds). */

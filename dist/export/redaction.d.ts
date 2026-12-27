@@ -1,7 +1,7 @@
 import { type CustomerHashKey } from "../gdpr/customer-hash.js";
 import type { RedactionPlan } from "../gdpr/map.js";
 import { type ImportColumn, type ModelPlan } from "./rows.js";
-import type { ExportDatabase, ExportManifest, UnappliedRedaction } from "./types.js";
+import type { ExportDatabase, ExportManifest, ExportSource, RedactedInstalledShop, UnappliedRedaction } from "./types.js";
 type Tx = Pick<ExportDatabase, "query">;
 /** The Kit's Shop table: its id, install state and myshopify domain columns. */
 export interface ShopRoot {
@@ -98,9 +98,18 @@ export declare function redactedShopIds(tx: Tx, root: ShopRoot, shopIds: string[
  * shop/redact and customers/redact requests Gadget handled (the imported
  * shopifyGdprRequest rows) with no `done` kit.gdpr_requests row for the same
  * Shop (and, for customers/redact, the same customer and orders; a done
- * shop/redact of the Shop covers it too). Gadget deleted those rows; the Kit
- * still holds what earlier passes imported until its own handler applies the
- * request.
+ * shop/redact of the Shop covers it too, see below). Gadget deleted those
+ * rows; the Kit still holds what earlier passes imported until its own handler
+ * applies the request.
+ *
+ * A done shop/redact covers what Gadget received before it finished (#458):
+ * the Shop may have come back since, and the Kit then holds its data again. A
+ * later customers/redact is still covered for a Shop the Kit has not seen
+ * back since (it reinstalled on Gadget alone): every row of it stays out. Seen
+ * back means its row reads installed, or an uninstall was recorded after the
+ * purge (kit.shop_uninstall_stamps; no readable table counts as seen back).
+ * The Kit keeps a late request with the Shop's ids only, so one applied by
+ * `glow-kit gdpr redeliver` is known by its delivery id, gadget-gdpr-<id>.
  *
  * Fails closed by design (glow-platform#137 G): a Gadget customers/redact
  * with no customer id, and no email the export can match against a Kit
@@ -109,4 +118,11 @@ export declare function redactedShopIds(tx: Tx, root: ShopRoot, shopIds: string[
  * reported until a `done` shop/redact covers its Shop.
  */
 export declare function unappliedGadgetRedactions(db: Tx, manifest: ExportManifest, hashKeys: readonly CustomerHashKey[]): Promise<UnappliedRedaction[]>;
+/**
+ * Shops that are installed in the source and have a done shop/redact here (glow-kit#467): none of their data comes
+ * over. Asked once, after the last model, from the source's own Shop rows, so a resumed run tells the same as an
+ * uninterrupted one. A Shop the Kit itself reads as installed again is not one: its new rows come over. The source is
+ * asked nothing when the Kit has no done shop/redact.
+ */
+export declare function redactedInstalledShops(db: Tx, source: Pick<ExportSource, "listPage">, manifest: ExportManifest, root: ShopRoot | null, pageSize: number): Promise<RedactedInstalledShop[]>;
 export {};

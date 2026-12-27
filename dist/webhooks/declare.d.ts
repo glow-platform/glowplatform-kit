@@ -50,6 +50,15 @@ export declare function platformAppIdOf(env: {
     K_SERVICE?: string | undefined;
 }): string | null;
 /**
+ * The same for a one-off command (`glow run`), which runs in the App's Cloud Run job `a-<id>-task`: a job has no
+ * K_SERVICE, but Cloud Run sets its name in CLOUD_RUN_JOB, a reserved name nobody can set.
+ */
+export declare function platformAppIdOfCommand(env: {
+    GLOW_APP_ID?: string | undefined;
+    K_SERVICE?: string | undefined;
+    CLOUD_RUN_JOB?: string | undefined;
+}): string | null;
+/**
  * Where the Platform id is known, the topic this environment delivers to must be
  * that App's own (`<Platform id>-shopify-<suffix>`): the Platform's push
  * subscription, alert and IAM are all keyed on it (glow-platform ops/webhooks/

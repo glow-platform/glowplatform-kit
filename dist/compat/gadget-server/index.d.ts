@@ -17,10 +17,14 @@ export declare function deleteRecord(record: GadgetRecord): Promise<void>;
  * move one to another Shop. For the backend (internal) caller it does
  * nothing, as on Gadget. The engine re-checks the saved record's Shop after
  * run() whatever the action does.
+ *
+ * In a global action (no model, and no engine check behind it) the record is
+ * one the App read itself with the unscoped `api`, so the Shop it carries must
+ * be the caller's; one that carries none is refused, so a `select` that left
+ * it out cannot pass. Gadget checks nothing there (glow-kit#504).
  */
 export declare function preventCrossShopDataAccess(params: Record<string, unknown>, record: GadgetRecord, options?: {
     shopBelongsToField?: string;
-    enforceOnGlobalActions?: boolean;
 }): Promise<void>;
 export declare function shopifySync(params: Record<string, unknown>, record: GadgetRecord): Promise<unknown>;
 export declare function abortSync(params: Record<string, unknown>, record: GadgetRecord): Promise<unknown>;

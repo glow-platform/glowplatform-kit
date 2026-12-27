@@ -1,5 +1,5 @@
 export { webhooksModule, PUBSUB_PATH, HTTPS_PATH, DOOR_ANSWER, WEBHOOKS_ENV, type WebhooksModuleOptions } from "./module.js";
-export { resolveWebhooks, WEBHOOK_DOORS, SHOPIFY_CONFIG_ENVS, DEFAULT_PUBSUB_PROJECTS, selectDoors, checkTopicBelongsToApp, platformAppIdOf, isPlatformAppId, isPlatformAppTopic, WEBHOOKS_CUTOVER, type ResolvedWebhooks, type ResolvedDelivery, } from "./declare.js";
+export { resolveWebhooks, WEBHOOK_DOORS, SHOPIFY_CONFIG_ENVS, DEFAULT_PUBSUB_PROJECTS, selectDoors, checkTopicBelongsToApp, platformAppIdOf, platformAppIdOfCommand, isPlatformAppId, isPlatformAppTopic, WEBHOOKS_CUTOVER, type ResolvedWebhooks, type ResolvedDelivery, } from "./declare.js";
 export { webhookRegistry, subscriptionBlocks, deliveryFor, topicEnum, DEFAULT_WEBHOOK_API_VERSION, type WebhookRegistry, type SubscriptionBlock } from "./registry.js";
 export { rewriteShopifyConfig, renderSubscriptionBlocks, subscriptionValues, configPubsubTopics, unifiedDiff, ShopifyConfigError, type ShopifyConfigWebhooks } from "./toml.js";
 export { generateShopifyConfig, foreignConfigTopics, SHOPIFY_CONFIG_FILES } from "./generate.js";

@@ -84,14 +84,32 @@ export function useActionForm(action, options = {}) {
     const [loadedFor, setLoadedFor] = useState(undefined);
     const baseline = useRef({});
     const latestSubmit = useRef(0);
+    const currentFindBy = useRef(findBy);
+    currentFindBy.current = findBy;
+    const lastId = useRef(undefined);
+    const moved = useRef(false);
+    if (hasId) {
+        if (lastId.current !== undefined && lastId.current !== String(findBy))
+            moved.current = true;
+        lastId.current = String(findBy);
+    }
     const record = found.data;
-    const isReady = !finding || loadedFor === String(findBy);
+    const isReady = !hasId || loadedFor === String(findBy) || (!finding && !moved.current);
+    const currentReady = useRef(isReady);
+    currentReady.current = isReady;
     useEffect(() => {
+        if (hasId && loadedFor !== undefined && loadedFor !== String(findBy)) {
+            baseline.current = {};
+            form.reset(withNested(ref, { ...formOptions.defaultValues }));
+            setLoadedFor(undefined);
+            return;
+        }
         if (!finding || !record || loadedFor === String(findBy))
             return;
         const flat = plain(record);
         baseline.current = { ...formOptions.defaultValues, ...flat };
         form.reset(withNested(ref, { ...formOptions.defaultValues, ...flat }));
+        moved.current = false;
         setLoadedFor(String(findBy));
     }, [finding, record, findBy, loadedFor]);
     const failed = useCallback((error) => {
@@ -123,6 +141,14 @@ export function useActionForm(action, options = {}) {
         let submitted;
         let snapshot;
         form.clearErrors();
+        const current = currentFindBy.current;
+        const switched = hasId && current !== undefined && current !== null && current !== "" && String(current) !== String(findBy);
+        if (!currentReady.current || switched) {
+            event?.preventDefault?.();
+            const error = new Error("The record is not loaded, so nothing was saved");
+            failed(error);
+            return { data: null, fetching: false, error, stale: false };
+        }
         await form.handleSubmit(async (values) => {
             snapshot = snapshotValues(values);
             const resolved = resolve(ref, values, baseline.current);
@@ -140,7 +166,7 @@ export function useActionForm(action, options = {}) {
                 return failed(result.error);
             onSuccess?.(result.data);
         }, (errors) => onError?.(Object.assign(new Error("The form has validation errors"), { errors })))(event);
-        if (submission === latestSubmit.current && hasId && submitted && snapshot && result && !result.error) {
+        if (submission === latestSubmit.current && String(currentFindBy.current) === String(findBy) && hasId && submitted && snapshot && result && !result.error) {
             const flat = { ...plain(submitted), ...plain(result.data) };
             baseline.current = { ...formOptions.defaultValues, ...flat };
             const now = form.getValues();

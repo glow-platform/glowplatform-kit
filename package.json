@@ -1,6 +1,6 @@
 {
   "name": "@glowplatform/kit",
-  "version": "0.25.0",
+  "version": "0.27.0",
   "description": "Glow Kit: the host-agnostic, Gadget-compatible App runtime for Glow Platform",
   "private": false,
   "type": "module",
@@ -148,7 +148,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli/bin.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p examples/react-admin/tsconfig.json --noEmit",
-    "lint": "npm run build && node dist/cli/bin.js check-portability examples/hello && node dist/cli/bin.js check-portability examples/webhooks",
+    "lint": "npm run build && node dist/cli/bin.js check-portability examples/hello && node dist/cli/bin.js check-portability examples/webhooks && node dist/cli/bin.js check-reads examples/hello && node dist/cli/bin.js check-reads examples/webhooks",
     "test": "npm run build && vitest run",
     "test:react18": "bash scripts/test-react18.sh",
     "record:golden": "node scripts/record-golden/record.ts",

@@ -3,10 +3,11 @@ import path from "node:path";
 import pino from "pino";
 import { checkTypes, DEFAULT_SKIP, diffSnapshots, fillFromDonor, introspectApp, loadGadgetModels, PORT_SCHEMA_CONFIG, portSchema, portSchemaFromDir, portSchemaFromInventoryFile, PortSchemaError, readPortSchemaConfig } from "../codegen/index.js";
 import { checkPortability, formatViolations } from "../portability/index.js";
+import { checkReads, formatReads } from "../reads/index.js";
 import { createDatabase, oneOffEnv } from "../db/database.js";
 import { Jobs } from "../jobs/jobs.js";
 import { migrateJobs } from "../jobs/migrate.js";
-import { isPlatformAppId, isPlatformAppTopic, platformTopicShape, resolveWebhooks, SHOPIFY_CONFIG_ENVS } from "../webhooks/declare.js";
+import { isPlatformAppId, isPlatformAppTopic, platformAppIdOfCommand, platformTopicShape, resolveWebhooks, SHOPIFY_CONFIG_ENVS } from "../webhooks/declare.js";
 import { foreignConfigTopics, generateShopifyConfig, SHOPIFY_CONFIG_FILES } from "../webhooks/generate.js";
 import { configPubsubTopics, unifiedDiff } from "../webhooks/toml.js";
 import { deliveryFor } from "../webhooks/registry.js";
@@ -91,6 +92,9 @@ const USAGE = `usage:
                                      the Shopify configs, imports, CI) and write PORTING.md, a checkbox with file:line for the rest.
                                      No network, no code run; a second run changes nothing (README, "Port an App")
   glow-kit check-portability [dir]   check App code against the portability rules (default: .)
+  glow-kit check-reads [dir]         check that every findMany, useFindMany and nested list in App code states a size (default: .): with
+                                     none, a read returns 50 rows and says nothing about the rest. Exit 0 all do, 1 some do not
+                                     (file:line), 2 no source files there. What it could not follow is listed as not checked
   glow-kit introspect-types <models-dir> --app <id> --out <file> [--include-inputs]   read-only: snapshot field and optional filter/sort types from the App's DEVELOPMENT Gadget env (key in GADGET_API_KEY)
   glow-kit introspect-types --models <a,b,...> --app <id> --out <file> [--include-inputs]   the same, for models named instead of read from a directory
   glow-kit check-types <models-dir> --app <id> --types <snapshot.json> [--live]   diff emitted columns vs the snapshot; --live also re-introspects the dev env (GADGET_API_KEY)
@@ -171,6 +175,20 @@ export async function main(argv) {
             }
             process.stdout.write(`check-portability: ${arg ?? "."} ${warnings.length ? `passes portability rules; ${warnings.length} grant filter warning(s)` : "is clean"}\n`);
             return 0;
+        }
+        case "check-reads": {
+            const dir = arg ?? ".";
+            if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+                process.stderr.write(`check-reads: ${dir} is not a directory\n`);
+                return 2;
+            }
+            const report = checkReads(dir);
+            if (report.files === 0) {
+                process.stderr.write(`check-reads: ${dir} holds no source files, so nothing was checked\n`);
+                return 2;
+            }
+            (report.unsized.length ? process.stderr : process.stdout).write(formatReads(report) + "\n");
+            return report.unsized.length ? 1 : 0;
         }
         case "port-schema":
             return portSchemaCommand(argv.slice(1));
@@ -437,7 +455,7 @@ async function webhooksBulkReplayCommand(args) {
     }
     const limit = given.limit === undefined ? undefined : Number(given.limit);
     return withReplayDeps(rest[0], async (appId, deps) => {
-        const result = await replayWebhooks({ ...deps, appId }, { app: given.app, code: given.code, since: given.since, ...(given.until ? { until: given.until } : {}), ...(limit !== undefined ? { limit } : {}), dryRun });
+        const result = await replayWebhooks({ ...deps, appId, platformId: platformAppIdOfCommand(process.env) }, { app: given.app, code: given.code, since: given.since, ...(given.until ? { until: given.until } : {}), ...(limit !== undefined ? { limit } : {}), dryRun });
         if (!result.ok) {
             process.stderr.write(`webhooks replay: ${result.reason}: ${result.message}\n`);
             return 2;

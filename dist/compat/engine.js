@@ -4,7 +4,7 @@ import { recordMeta } from "./client/records.js";
 import { actionFrames, refuseAfterTimeout } from "./context.js";
 import { errors, KitApiError } from "./errors.js";
 import { readFileParam, withReadableUrl } from "./files.js";
-import { checkSelect, findFirst, findMany, findOne } from "./read.js";
+import { checkSelect, DEFAULT_PAGE_SIZE, findFirst, findMany, findOne, readThenSignUrls } from "./read.js";
 import { linkId, parseId } from "./values.js";
 import { columnValues, deleteRecordRow, deleteMany, deleteRow, insertRow, loadRecord, newRecord, saveRecord, updateRow, } from "./write.js";
 export const DEFAULT_ACTION_TIMEOUT_MS = 180_000;
@@ -14,6 +14,7 @@ export class Engine {
     #api;
     grants;
     #readableGlobals;
+    #unsized = new Set();
     constructor(options) {
         this.options = options;
         this.grants = new Grants(options.permissions);
@@ -39,12 +40,19 @@ export class Engine {
     model(name) {
         return this.options.schema.model(name);
     }
+    #warnUnsized = (model, list) => {
+        if (this.#unsized.has(model))
+            return;
+        this.#unsized.add(model);
+        this.options.logger.warn({ model, ...(list ? { list } : {}) }, `a read of ${list ?? model} states no size, so it returned ${DEFAULT_PAGE_SIZE} rows and left others out: say how many with \`first\`, or read every page (find such reads with \`glow-kit check-reads\`; said once for each model until the process restarts)`);
+    };
     ctx(principal) {
         return {
             schema: this.options.schema,
             runner: this.options.runner,
             principal,
             canRead: principal.kind === "shop" ? (model) => this.grants.canRead(model) : undefined,
+            onUnsized: this.#warnUnsized,
             hooks: this.options.hooks ?? {},
             files: this.options.files,
             logger: this.options.logger,
@@ -76,11 +84,11 @@ export class Engine {
                 const model = this.#model(request.model, principal, "read");
                 const ctx = this.ctx(principal);
                 const args = (request.args ?? {});
-                const data = await this.options.runner.read(() => request.op === "findMany"
-                    ? findMany(ctx, model, args)
+                const data = await readThenSignUrls(ctx, (read) => request.op === "findMany"
+                    ? findMany(read, model, args)
                     : request.op === "findOne"
-                        ? findOne(ctx, model, request.id, args)
-                        : findFirst(ctx, model, args));
+                        ? findOne(read, model, request.id, args)
+                        : findFirst(read, model, args));
                 return { data, hydrations: hydrationsOf(model) };
             }
             case "action": {

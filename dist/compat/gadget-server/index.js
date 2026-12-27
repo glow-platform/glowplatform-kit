@@ -29,9 +29,11 @@ export async function deleteRecord(record) {
 }
 export async function preventCrossShopDataAccess(params, record, options) {
     const f = frame("preventCrossShopDataAccess");
-    if (f.principal.kind !== "shop" || !f.model)
+    if (f.principal.kind !== "shop")
         return;
     const shopId = requireShopId(f.principal);
+    if (!f.model)
+        return requireRecordOfShop(record, shopId, options?.shopBelongsToField ?? "shop");
     const field = options?.shopBelongsToField
         ? { field: options.shopBelongsToField, key: `${options.shopBelongsToField}Id` }
         : shopFieldOf(f.model);
@@ -57,6 +59,14 @@ export async function preventCrossShopDataAccess(params, record, options) {
     }
     if (current !== undefined && current !== null && String(current) !== shopId)
         throw errors.permissionDenied(SHOP_ROLE, "write", f.model.name);
+}
+function requireRecordOfShop(record, shopId, field) {
+    const r = (record ?? {});
+    const shops = [linkId(r[field], field), linkId(r[`${field}Id`], `${field}Id`)].filter((id) => id !== null);
+    if (!shops.length)
+        throw errors.recordShopUnknown(field);
+    if (shops.some((id) => id !== shopId))
+        throw errors.recordOfAnotherShop();
 }
 export async function shopifySync(params, record) {
     const f = frame("shopifySync");

@@ -290,7 +290,12 @@ export async function buildServer(app, host, env, opts = {}) {
                 logger.error({ err: error, closer: i }, "glow-kit: a close hook failed; closing the rest");
             }
         }
-        await db.end();
+        const ended = db.end();
+        if (!jobs.leftRunning)
+            return ended;
+        let timer;
+        await Promise.race([ended, new Promise((resolve) => (timer = setTimeout(resolve, 500)))]);
+        clearTimeout(timer);
     });
     return { fastify: kit.fastify, api, logger, db, jobs, release, ...(sync ? { sync: sync.service } : {}) };
 }

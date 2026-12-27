@@ -6,6 +6,7 @@ import { gadgetTriggerToCron } from "../jobs/gadget.js";
 import { isReservedPath, parseRouteFile } from "../app/routes.js";
 import { stripComments } from "../portability/index.js";
 import { finding, FRONT_DOOR_MS } from "./findings.js";
+import { checkReadsSource, isReadSource } from "../reads/index.js";
 import { INVENTORY_FORMAT, } from "./inventory.js";
 import { exportedLiteral, isDocPath, isSecretFile, isTestPath, lineAt, matchingBracket, SOURCE_FILE } from "./tree.js";
 export const KIT_TRANSACTION_MS = 8_000;
@@ -709,6 +710,9 @@ function scanCode(tree, actions, out) {
         if (raw === null)
             continue;
         const code = isSource ? stripComments(raw) : raw;
+        if (isReadSource(file))
+            for (const r of checkReadsSource(file, raw).unsized)
+                out.push(finding("unsized-read", r.detail, [{ file, line: r.line }]));
         if (!isConfig) {
             const hosts = hostLines(code);
             if (hosts.length)

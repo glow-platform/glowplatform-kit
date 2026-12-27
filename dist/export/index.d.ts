@@ -7,4 +7,4 @@ export { ensureExportSchema, EXPORT_SCHEMA_SQL, FILE_STATUSES, CONFLICT_REASONS,
 export { planModel, columnValue, dottedState, ExportPlanError, type ModelPlan, type ImportColumn } from "./rows.js";
 export { sourceIdentity, urlExpiry, sourceCrc32c, Crc32cStream, DEFAULT_URL_TTL_MS, URL_REFRESH_MARGIN_MS, retryWaitMs, type StoredFileValue } from "./files.js";
 export { NO_COST_BASIS } from "./types.js";
-export type { ExportSource, SourcePage, SourceFile, ExportManifest, ExportDatabase, ExportReport, ModelReport, FileTally, ExportEvent, GadgetUsage, NotSeenRow, UnappliedRedaction } from "./types.js";
+export type { ExportSource, SourcePage, SourceFile, ExportManifest, ExportDatabase, ExportReport, ModelReport, FileTally, ExportEvent, GadgetUsage, NotSeenRow, RedactedInstalledShop, UnappliedRedaction } from "./types.js";

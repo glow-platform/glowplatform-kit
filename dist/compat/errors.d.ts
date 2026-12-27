@@ -44,6 +44,10 @@ export declare const errors: {
     /** The Kit's own wording: prints the kind of the value, never the value. */
     selectNotObject: (select: unknown) => KitApiError;
     permissionDenied: (role: string, verb: string, model: string) => KitApiError;
+    /** preventCrossShopDataAccess in a global action: the record names another Shop. */
+    recordOfAnotherShop: () => KitApiError;
+    /** preventCrossShopDataAccess in a global action: the record names no Shop to compare with the caller's. */
+    recordShopUnknown: (field: string) => KitApiError;
     /** A Shop session writing the shopifyShop fields compat keeps for the backend (write.ts shopProtectedKeys). */
     shopFieldsProtected: (role: string, verb: string, fields: string[]) => KitApiError;
     permissionDeniedGlobalAction: (role: string, action: string) => KitApiError;

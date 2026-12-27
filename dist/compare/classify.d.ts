@@ -11,6 +11,8 @@ export interface RowFacts {
     shopId: string | null;
     onPlatform: boolean;
     onGadget: boolean;
+    /** Gadget's createdAt, epoch ms: what a row missing on the Platform is judged by. Unknown explains nothing. */
+    gadgetCreatedAt: number | null;
     /** Gadget's updatedAt, epoch ms. */
     gadgetUpdatedAt: number | null;
     /** kit.export_row for the row, or null when there is none. */
@@ -28,8 +30,8 @@ export interface RowFacts {
     platformShopifyUpdatedAt?: number | null;
 }
 export interface ModelLedger {
-    /** Shops with a done shop/redact. */
-    redactedShops: ReadonlySet<string>;
+    /** Shops with a done shop/redact, and when the latest one was received, epoch ms. */
+    redactedShops: ReadonlyMap<string, number>;
     /** When the import last finished (or last moved) for the model, epoch ms. */
     importedAt: number | null;
     /** False when the ledger is missing, unreadable or does not check out for the model: then only `redacted` and `kit_created` explain a row. */
@@ -53,7 +55,7 @@ export interface ModelLedger {
 export declare function classify(row: RowFacts, ledger: ModelLedger): Bucket;
 /** What the ledger says about the App as a whole: redacted Shops, and when each model's import finished. */
 export declare function loadLedger(db: Database, app: string): Promise<{
-    redactedShops: Set<string>;
+    redactedShops: Map<string, number>;
     importedAt: Map<string, number>;
     available: boolean;
     reason?: string;

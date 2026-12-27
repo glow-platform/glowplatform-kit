@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { encodeSelect, LIVE_INTERVAL_MS } from "../compat/client/index.js";
+import { liveKey } from "../compat/client/records.js";
 import { clientError, stableKey } from "./util.js";
 import { checkReactVersions } from "./versions.js";
 export const LIVE_MAX_BACKOFF_MS = 30_000;
@@ -52,7 +53,7 @@ function useRead(method, manager, id, options) {
             try {
                 const value = await read();
                 failures = 0;
-                const json = JSON.stringify(value);
+                const json = liveKey(value);
                 if (json !== lastJson || showingError) {
                     lastJson = json;
                     showingError = false;

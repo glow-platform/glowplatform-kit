@@ -17,6 +17,7 @@ const USAGE = `export: usage:
                   [--gadget-env development] [--confirm-env <the same name, when it is not development>]
                   [--files app|local:<dir>|none] [--orphans fail|skip] [--count-only]
                   [--take-source-row <model>:<record id>]... (a kit_changed row someone decided for the Source)
+                  [--pass-since <time>] (resume an unfinished export only if it began then or later; else read everything again)
                   [--max-rows <n>] [--max-requests <n>] [--page-size 250] [--concurrency 8] [--report <file.json>]
                   [--not-seen-file <file.tsv>] [--app-module <app.ts>]`;
 const ENV_NAME = /^[a-z][a-z0-9-]*$/;
@@ -43,7 +44,7 @@ export async function exportCommand(argv) {
     const flags = new Map();
     const bools = new Set();
     const takeSourceRows = [];
-    const valued = ["--app", "--kit-app", "--manifest", "--gadget-env", "--confirm-env", "--models", "--files", "--orphans", "--max-rows", "--max-requests", "--page-size", "--concurrency", "--report", "--not-seen-file", "--app-module"];
+    const valued = ["--app", "--kit-app", "--manifest", "--gadget-env", "--confirm-env", "--models", "--files", "--orphans", "--pass-since", "--max-rows", "--max-requests", "--page-size", "--concurrency", "--report", "--not-seen-file", "--app-module"];
     for (let i = 0; i < args.length; i++) {
         const a = args[i];
         if (valued.includes(a))
@@ -83,6 +84,19 @@ export async function exportCommand(argv) {
                 `If that is what you mean, add --confirm-env ${environment} (and --count-only first, to size it). Nothing was asked of Gadget.\n`);
         return 3;
     }
+    let passSince;
+    if (flags.has("--pass-since")) {
+        const v = flags.get("--pass-since");
+        passSince = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(v) ? new Date(v) : undefined;
+        if (!passSince || Number.isNaN(passSince.getTime())) {
+            process.stderr.write(`export: --pass-since is a time with its offset, such as 2026-12-01T09:30:00Z (got ${JSON.stringify(v.slice(0, 40))}). Nothing was asked of Gadget.\n`);
+            return 2;
+        }
+        if (passSince.getTime() > Date.now() + 5 * 60_000) {
+            process.stderr.write(`export: --pass-since ${v} has not come yet. Nothing was asked of Gadget.\n`);
+            return 2;
+        }
+    }
     let maxRows, maxRequests, pageSize, concurrency;
     try {
         maxRows = flags.has("--max-rows") ? int(flags.get("--max-rows"), "--max-rows", 0) : undefined;
@@ -121,6 +135,15 @@ export async function exportCommand(argv) {
         return 2;
     }
     const wanted = flags.get("--models")?.split(",").map((s) => s.trim()).filter(Boolean);
+    const unknownModels = wanted?.filter((m) => !manifest.importOrder.includes(m)) ?? [];
+    if (unknownModels.length) {
+        process.stderr.write(`export: --models names ${unknownModels.map((m) => m.slice(0, 60)).join(", ")}, not a model of ${manifestPath}. Nothing was asked of Gadget.\n`);
+        return 2;
+    }
+    if (wanted && !wanted.length) {
+        process.stderr.write(`export: --models names no model (an unset variable?). Leave it out to export every model. Nothing was asked of Gadget.\n`);
+        return 2;
+    }
     const models = manifest.importOrder.filter((m) => !wanted || wanted.includes(m));
     const source = gadgetSource.rows({ app: gadgetApp, environment, key });
     const kitApp = flags.get("--kit-app") ?? gadgetApp;
@@ -228,6 +251,7 @@ export async function exportCommand(argv) {
             return null;
         }
     };
+    let redactedInstalled = [];
     const onNotSeen = (model, rows) => {
         if (!notSeenWritten) {
             notSeenFile = openNotSeen();
@@ -271,11 +295,13 @@ export async function exportCommand(argv) {
             pageSize,
             orphans,
             ...(takeSourceRows.length ? { takeSourceRows } : {}),
+            ...(passSince ? { passSince } : {}),
             maxRows,
             maxRequests: maxRequests - 1,
             fileConcurrency: concurrency,
             onEvent,
             onNotSeen,
+            onRedactedInstalled: (shops) => void (redactedInstalled = shops),
             ...(redaction ? { redaction } : {}),
             customerHashKeys: customerHashKeys(webhookSecrets(env)),
             preflight: async () => {
@@ -305,6 +331,15 @@ export async function exportCommand(argv) {
         process.stderr.write(`export: ${notSeenUnlisted} not-seen ids are not listed anywhere: no not-seen file could be written; re-run with --not-seen-file <a writable path> to list them\n`);
     for (const u of report.unappliedRedactions) {
         process.stderr.write(`export: Gadget handled ${u.topic} (shopifyGdprRequest ${u.id}, Shop ${u.shopId ?? "?"} ${u.shopDomain ?? ""}) and the Kit has not applied it: apply it through the Kit before cutover\n`);
+    }
+    if (report.redactedInstalledShops) {
+        process.stderr.write(`export: warning: ${report.redactedInstalledShops} Shop(s) installed in Gadget had their data purged here (a finished shop/redact), so none of their data is coming over. This does not change the exit code. README, "A purged Shop that is installed in Gadget".\n`);
+        if (process.stderr.isTTY)
+            for (const s of redactedInstalled)
+                process.stderr.write(`export:   Shop ${s.id} ${s.domain ?? ""}\n`);
+    }
+    else if (report.redactedInstalledShops === null) {
+        process.stderr.write("export: warning: could not check whether a Shop installed in Gadget had its data purged here (the request limit was reached, or Gadget did not answer).\n");
     }
     for (const t of report.takenFromSource)
         process.stderr.write(`export: ${t.model} ${t.id}: decided for the Source, Gadget's row written over the Kit's\n`);

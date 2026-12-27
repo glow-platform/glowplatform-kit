@@ -84,8 +84,14 @@ webhook door through the local tunnel; the Dev App release uses its Pub/Sub topi
 .env.example for the variable names; Kit does not automatically load it.
 Before the first start, initialize the jobs schema in that local database with
 npx glow-kit migrate-jobs app.ts. Repeat this command after Kit upgrades.
-Generate a fresh local key with generateKeyEntry from glow-kit/auth rather than
-sharing a production key. Keep secrets in your shell, never in this repository.
+Generate a fresh local key rather than sharing a production key. This sets one in
+your shell without printing it:
+
+\`\`\`sh
+export KIT_TOKEN_KEYS="$(node -e 'import("${k.name}/auth").then(m => process.stdout.write(m.generateKeyEntry("local")))')"
+\`\`\`
+
+Keep secrets in your shell, never in this repository.
 The Platform's glow dev wrapper can supply the tunnel and environment once a
 Dev slot has been provisioned; this template does not create a Dev slot.
 
@@ -174,7 +180,7 @@ const lockFile = (common) => (common["package-lock.json"] === undefined ? {} : {
 function commonFiles(appId, displayName, kitTarball, k) {
     const pkg = {
         name: appId, version: "0.0.0", private: true, type: "module",
-        engines: { node: ">=24 <27" },
+        engines: { node: kit.engines.node },
         scripts: { typecheck: "tsc --noEmit", build: "node scripts/build-web.mjs && glow-kit build app.ts", start: "glow-kit start app.ts" },
         dependencies: { [k.name]: kit.version },
         devDependencies: appDevDependencies(kit),

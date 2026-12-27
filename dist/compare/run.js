@@ -434,11 +434,14 @@ export async function runCompare(o) {
             const perCase = calls.map(({ c, call }) => {
                 const r = { case: `admin:${c.site}`, kind: "admin", model: call.model, site: c.site, status: "same", compared: 0, same: 0, buckets: emptyBuckets(), shops: 0 };
                 results.push(r);
+                if (!manifest.models[call.model])
+                    failCase(r, "NO_SUCH_MODEL", `the manifest has no model ${call.model}: the cases file is out of date`);
                 return r;
             });
             if (!expected || !shopRows) {
                 for (const r of perCase)
-                    Object.assign(r, { status: "skipped", reason: !shopRows ? "no Shops read" : "no --permissions given" });
+                    if (r.status !== "failed")
+                        Object.assign(r, { status: "skipped", reason: !shopRows ? "no Shops read" : "no --permissions given" });
             }
             else {
                 say(`compare: admin reads: ${calls.length} cases for ${sample.length} Shops (of ${eligible.installed.length} installed on both sides)`);
@@ -449,8 +452,6 @@ export async function runCompare(o) {
                         if (r.status === "failed" || r.status === "skipped")
                             return { i, done: true };
                         const meta = manifest.models[call.model];
-                        if (!meta)
-                            return { i, skip: `the manifest has no model ${call.model}` };
                         const bad = unusable.get(call.model);
                         if (bad)
                             return { i, skip: `${call.model}'s list was ${bad.status} (${bad.code})`, status: bad.status, code: bad.code };
@@ -644,15 +645,15 @@ export async function runCompare(o) {
         const g = gadgetRows.get(x.model)?.get(x.id);
         const p = platformRows.get(x.model)?.get(x.id);
         const f = facts.get(x.model)?.get(x.id);
-        const updated = g ? normaliseValue("dateTime", g.updatedAt) : null;
-        const l = perModel.get(x.model) ?? { redactedShops: new Set(), importedAt: null, available: false };
+        const l = perModel.get(x.model) ?? { redactedShops: new Map(), importedAt: null, available: false };
         const bucket = x.force || !/^\d+$/.test(x.id)
             ? "different"
             : classify({
                 shopId: (g && shopOfRow(meta, g)) ?? (p && shopOfRow(meta, p)) ?? null,
                 onPlatform: p !== undefined,
                 onGadget: g !== undefined,
-                gadgetUpdatedAt: typeof updated === "number" ? updated : null,
+                gadgetCreatedAt: g ? numOrNull(normaliseValue("dateTime", g.createdAt)) : null,
+                gadgetUpdatedAt: g ? numOrNull(normaliseValue("dateTime", g.updatedAt)) : null,
                 ledger: f?.ledger ?? null,
                 platformDigest: f?.platformDigest ?? null,
                 platformUpdatedAt: p ? numOrNull(normaliseValue("dateTime", p.updatedAt)) : null,
@@ -693,8 +694,24 @@ export async function runCompare(o) {
         }
         return { ...at, field: leaf };
     };
+    const relatedUnexplained = (x, d) => {
+        const to = d.field.includes(".") ? relatedOf(x.model, x.id, d.field) : null;
+        if (!to || !gadgetRows.get(to.model)?.has(to.id) || !platformRows.get(to.model)?.has(to.id))
+            return false;
+        const first = manifest.models[x.model].relations.find((r) => r.field === d.field.split(".")[0]);
+        if (first?.kind === "belongsTo") {
+            const link = first.column ?? first.field;
+            const own = [gadgetRows, platformRows].map((side) => linkOf(side.get(x.model)?.get(x.id)?.[link]));
+            if (own[0] !== own[1])
+                return false;
+        }
+        const known = explainedField.get(`${to.model}\0${to.id}\0${to.field}`);
+        return !(known && known.gadget === d.gadget && known.platform === d.platform);
+    };
     for (const x of pending) {
         let bucket = bucketOf.get(x);
+        if (EXPLAINED.has(bucket) && x.fields.some((d) => relatedUnexplained(x, d)))
+            bucket = "different";
         if (bucket === "different" && !x.force && /^\d+$/.test(x.id) && x.fields.length) {
             const through = x.fields.map((d) => {
                 const to = d.field.includes(".") ? relatedOf(x.model, x.id, d.field) : null;

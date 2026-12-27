@@ -178,6 +178,11 @@ export declare const RULES: {
         readonly title: "Raw GraphQL from the browser";
         readonly fix: "The Kit has no GraphQL endpoint: rewrite each query as the `useFindMany` / `api` read it stands for (same filter, sort and selection). A query no model read can express (an aggregate, a field the models do not hold) needs a global action instead.";
     };
+    readonly "unsized-read": {
+        readonly category: "agent";
+        readonly title: "A read that states no size";
+        readonly fix: "It returns 50 rows at most, on the Source and on the Kit, and says nothing about the rest: state `first`, read every page, or mark it `check-reads-ok: <reason>`. `glow-kit check-reads` lists these, and the reads it could not follow.";
+    };
     readonly connection: {
         readonly category: "agent";
         readonly title: "A connection other than Shopify";

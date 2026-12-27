@@ -1,5 +1,5 @@
-import { CopyStopped, copyPage, kitShopIdFor, planFiles, rawFile, shopIdFor, URL_REFRESH_MARGIN_MS } from "./files.js";
-import { redactedRows, redactedShopIds, redactionOf, shopRedactedForFile, shopRootOf, unappliedGadgetRedactions } from "./redaction.js";
+import { CopyStopped, copyPage, kitShopIdFor, planFiles, takeFiles, rawFile, shopIdFor, URL_REFRESH_MARGIN_MS } from "./files.js";
+import { redactedInstalledShops, redactedRows, redactedShopIds, redactionOf, shopRedactedForFile, shopRootOf, unappliedGadgetRedactions } from "./redaction.js";
 import { castOf, columnValue, digestColumns, digestColumnsLiteral, ExportPlanError, filesDigest, ledgerDigestMatches, planModel, quoteIdent as q, rowDigest } from "./rows.js";
 import { ensureExportSchema } from "./schema.js";
 import { refuseDuplicateShopDomains } from "./shop-domains.js";
@@ -48,7 +48,7 @@ async function tableInfo(db, table) {
         serial: own.rows[0]?.serial === true,
     };
 }
-const emptyTally = () => ({ planned: 0, copied: 0, skipped: 0, failed: 0, kitKept: 0, urlRefreshes: 0, bytes: 0, redacted: 0, rowGone: 0, unscoped: 0, open: 0 });
+const emptyTally = () => ({ planned: 0, copied: 0, skipped: 0, failed: 0, kitKept: 0, urlRefreshes: 0, bytes: 0, redacted: 0, rowGone: 0, cleared: 0, unscoped: 0, open: 0 });
 const FINISHED_FILE_STATUSES = ["done", "redacted", "row_gone", "unscoped"];
 const TRANSIENT_CODES = new Set(["40P01", "40001"]);
 export function isTransient(error) {
@@ -95,14 +95,15 @@ async function withRunLock(db, app, fn) {
         }
     });
 }
-async function openPass(db, app, models) {
+async function openPass(db, app, models, since) {
     return db.transaction(async (tx) => {
         await tx.query(`select pg_advisory_xact_lock(hashtext('glow-kit export ' || $1))`, [app]);
-        const cur = await tx.query(`select model, pass, done from kit.export_progress where app = $1`, [app]);
+        const cur = await tx.query(`select model, pass, done, started_at < $2::timestamptz as early from kit.export_progress where app = $1`, [app, since?.toISOString() ?? null]);
         const byModel = new Map(cur.rows.map((r) => [r.model, r]));
         const pass = Math.max(1, ...cur.rows.map((r) => r.pass));
         const allDone = models.every((m) => byModel.get(m)?.done === true);
-        if (allDone && cur.rows.length) {
+        const tooEarly = models.some((m) => byModel.get(m)?.pass === pass && byModel.get(m)?.early === true);
+        if ((allDone || tooEarly) && cur.rows.length) {
             const next = pass + 1;
             await tx.query(`update kit.export_progress set pass = $2, cursor = null, done = false, pages = 0, rows_seen = 0, inserted = 0, updated = 0, orphans = 0, requests = 0,
            started_at = now(), updated_at = now(), finished_at = null where app = $1 and model = any($3)`, [app, next, models]);
@@ -121,6 +122,8 @@ export async function runExport(opts) {
     const pageSize = opts.pageSize ?? DEFAULT_PAGE_SIZE;
     if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 250)
         throw new ExportPlanError("pageSize must be 1..250");
+    if (opts.passSince && Number.isNaN(opts.passSince.getTime()))
+        throw new ExportPlanError("passSince is not a date");
     const wanted = opts.models ? new Set(opts.models) : null;
     if (wanted)
         for (const m of wanted)
@@ -153,7 +156,7 @@ export async function runExport(opts) {
             source.setRequestGate?.(undefined);
         }
         await ensureExportSchema(db);
-        const pass = await openPass(db, app, models);
+        const pass = await openPass(db, app, models, opts.passSince);
         const startedAt = (await db.query(`select now()::text as t`)).rows[0].t;
         const report = {
             app,
@@ -170,6 +173,7 @@ export async function runExport(opts) {
             notSeen: 0,
             filesUnscoped: 0,
             unappliedRedactions: [],
+            redactedInstalledShops: null,
             complete: false,
         };
         let rowsRead = 0;
@@ -197,6 +201,15 @@ export async function runExport(opts) {
                 const r = await exportModel({ ...opts, store, pageSize, startedAt }, plan, pass, { guard, gadgetRequest, alive, servesUrl: (url) => source.servesUrl?.(url) === true }, (n) => (rowsRead += n));
                 report.models.push(r);
             }
+            let purged = null;
+            try {
+                purged = await redactedInstalledShops(db, source, manifest, await shopRootOf(db, manifest), pageSize);
+            }
+            catch {
+            }
+            report.redactedInstalledShops = purged?.length ?? null;
+            if (purged?.length)
+                await opts.onRedactedInstalled?.(purged);
         }
         finally {
             source.setRequestGate?.(undefined);
@@ -312,7 +325,7 @@ async function exportModel(opts, plan, pass, run, countRows) {
         let pending = [];
         const counts = await retry(() => db.transaction(async (tx) => {
             pending = [];
-            const fileCounts = { planned: 0, skipped: 0, unscoped: 0 };
+            const fileCounts = { planned: 0, skipped: 0, cleared: 0, settled: 0 };
             await tx.query(`set local timezone = 'UTC'; set local datestyle = 'ISO, YMD'; set local intervalstyle = 'postgres'; set local extra_float_digits = 1`);
             const rows = dedupeById(page.rows);
             const red = await redactedRows(tx, { app, model: plan.model, rule: redaction, gdpr: opts.redaction !== undefined, hashKeys: opts.customerHashKeys ?? [] }, rows);
@@ -337,7 +350,7 @@ async function exportModel(opts, plan, pass, run, countRows) {
                 orphans.push(...roundOrphans);
                 if (roundOrphans.length && (opts.orphans ?? "fail") === "fail")
                     break;
-                const out = await upsertRows(tx, { app, plan, info, guard: rowGuard, shopifyId: !info.serial && manifest.models[plan.model]?.shopify === true, olderCols, takeIds }, roundKeep);
+                const out = await upsertRows(tx, { app, plan, info, guard: rowGuard, shopifyId: !info.serial && manifest.models[plan.model]?.shopify === true, olderCols, takeIds, withFiles: Boolean(copyCtx) }, roundKeep);
                 for (const k of ["inserted", "updated", "unchanged", "keptNewer"])
                     up[k] += out[k];
                 up.ok.push(...out.ok);
@@ -401,10 +414,13 @@ async function exportModel(opts, plan, pass, run, countRows) {
                 for (const r of fileRows)
                     if (plan.files.some((f) => r[f.field] != null))
                         shopIds.set(String(r.id), await shopIdFor(tx, manifest, plan, r));
-                const planned = await planFiles(tx, { app, manifest, plan, rows: fileRows, shopIds, copiedBefore: opts.startedAt });
+                const took = new Set(up.taken);
+                const takenClear = await takeFiles(tx, { app, plan, idType }, fileRows.filter((r) => took.has(String(r.id))));
+                const planned = await planFiles(tx, { app, idType, manifest, plan, rows: fileRows, shopIds, copiedBefore: opts.startedAt });
                 fileCounts.planned = planned.planned;
                 fileCounts.skipped = planned.skipped;
-                fileCounts.unscoped = planned.unscoped;
+                fileCounts.cleared = planned.cleared + takenClear;
+                fileCounts.settled = planned.settled;
                 pending.push(...planned.pending);
             }
             await tx.query(`update kit.export_progress set cursor = $3, done = $4, pages = pages + 1, rows_seen = rows_seen + $5, inserted = inserted + $6, updated = updated + $7,
@@ -414,14 +430,12 @@ async function exportModel(opts, plan, pass, run, countRows) {
         }));
         report.files.planned += counts.files.planned;
         report.files.skipped += counts.files.skipped;
-        report.files.unscoped += counts.files.unscoped;
+        report.files.cleared += counts.files.cleared;
+        report.files.failed -= counts.files.settled;
         report.inserted += counts.inserted;
         report.updated += counts.updated;
         report.unchanged += counts.unchanged;
         report.keptNewer += counts.keptNewer;
-        report.conflicts += counts.conflicts.length;
-        report.kitDeleted += counts.conflicts.filter((c) => c.reason === "kit_deleted").length;
-        report.kitChanged += counts.conflicts.filter((c) => c.reason === "kit_changed").length;
         report.takenFromSource.push(...counts.taken);
         report.redacted += counts.redacted;
         report.orphans += counts.orphans;
@@ -444,9 +458,22 @@ async function exportModel(opts, plan, pass, run, countRows) {
     report.notSeen = unseen.rows.length;
     if (unseen.rows.length)
         await opts.onNotSeen?.(plan.model, unseen.rows.map((r) => ({ id: r.id, reason: r.reason })));
+    const refused = await db.query(`select reason, count(*)::text as n from kit.export_conflict where app = $1 and model = $2 and pass = $3 group by reason`, [app, plan.model, pass]);
+    for (const r of refused.rows) {
+        report.conflicts += Number(r.n);
+        if (r.reason === "kit_deleted")
+            report.kitDeleted += Number(r.n);
+        if (r.reason === "kit_changed")
+            report.kitChanged += Number(r.n);
+    }
     if (!opts.skipFiles) {
         const open = await db.query(`select count(*)::text as n from kit.file_migration where app = $1 and model = $2 and status <> all($3::text[])`, [app, plan.model, FINISHED_FILE_STATUSES]);
         report.files.open = Number(open.rows[0]?.n ?? 0);
+        const unscoped = await db.query(`select count(*)::text as n from kit.file_migration f
+        where f.app = $1 and f.model = $2 and f.status = 'unscoped'
+          and ((f.field = any($4::text[]) and exists (select 1 from kit.export_row l where l.app = f.app and l.model = f.model and l.record_id = f.record_id and l.pass = $3 and not l.redacted))
+            or f.updated_at >= (select p.started_at from kit.export_progress p where p.app = $1 and p.model = $2))`, [app, plan.model, pass, plan.files.map((f) => f.field)]);
+        report.files.unscoped = Number(unscoped.rows[0]?.n ?? 0);
     }
     report.requests = (source.requests()[plan.model] ?? 0) - requestsBefore;
     opts.onEvent?.({ type: "model-done", model: plan.model, report });
@@ -488,8 +515,6 @@ async function sweep(ctx, tally, opts) {
                     tally.redacted++;
                 else if (status === "row_gone")
                     tally.rowGone++;
-                else
-                    tally.unscoped++;
                 ctx.onEvent?.({ type: "file", model: ctx.plan.model, recordId: r.record_id, field: r.field, status, bytes: 0 });
                 continue;
             }
@@ -682,6 +707,11 @@ async function upsertRows(tx, ctx, rows) {
             }
             else if (r.other_shop) {
                 result.conflicts.push({ id: r.id, reason: "other_shop" });
+            }
+            else if (r.taken && !r.differs && r.kit_files && ctx.withFiles) {
+                result.unchanged++;
+                result.ok.push(r.id);
+                result.taken.push(r.id);
             }
             else if (!r.differs && !r.kit_files) {
                 result.unchanged++;

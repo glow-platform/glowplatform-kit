@@ -358,6 +358,7 @@ The package installs one binary, `glow-kit`. Commands that take `[app-module]` f
 | `glow-kit gdpr redeliver --payload <file> ...` | Re-send a compliance webhook through a door. A dry run unless you pass `--send`. |
 | `glow-kit files sweep [--apply]` | Find stored files no row names. A dry run unless you pass `--apply`. |
 | `glow-kit check-portability [dir]` | Fail if App code breaks the portability rules. Good for CI. |
+| `glow-kit check-reads [dir]` | Fail if a `findMany`, `useFindMany` or nested list does not say how many rows it wants (it would get 50). Good for CI. |
 | `glow-kit port-schema <models-dir> --app <id> --types <snapshot.json> --out <dir>` | Convert Gadget models into a Drizzle schema, manifest and report. |
 | `glow-kit introspect-types <models-dir> --app <id> --out <file>` | Snapshot field types from the App's Gadget development environment (read-only). |
 | `glow-kit check-types <models-dir> --app <id> --types <snapshot.json>` | Diff the emitted columns against that snapshot. |

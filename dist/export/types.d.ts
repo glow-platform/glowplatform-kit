@@ -91,6 +91,8 @@ export interface ModelReport {
      * wrote it while Gadget changed or still holds it, holds a different record
      * under the same id (id_collision), or the row is another Shop's
      * (other_shop). The Kit's row (or its absence) is kept; an operator decides.
+     * Counted over the whole pass once the model finishes, the runs before a
+     * stop included (glow-kit#451).
      */
     conflicts: number;
     /** Of `conflicts`, the rows the Kit deleted since the export wrote them: not re-inserted. */
@@ -144,9 +146,12 @@ export interface FileTally {
     redacted: number;
     /** Not copied, or copied and deleted again: the Kit no longer holds the row (status `row_gone`). */
     rowGone: number;
+    /** Copied by an earlier page, and since removed in the source: the row's pointer is now null (glow-kit#455). */
+    cleared: number;
     /**
      * Not copied: the row has no Shop to key the file under (status `unscoped`).
      * The row is imported without the file; the operator decides (exit 4).
+     * Counted over the whole pass, as `conflicts` is.
      */
     unscoped: number;
     /**
@@ -161,7 +166,8 @@ export interface FileTally {
 /**
  * A shop/redact or customers/redact Gadget handled during the overlap (an
  * imported shopifyGdprRequest row) that the Kit has not applied: no `done`
- * kit.gdpr_requests row for the same Shop (and customer). Gadget deleted the
+ * kit.gdpr_requests row for the same Shop (and customer), and no shop/redact
+ * that finished after it. Gadget deleted the
  * rows; the Kit still holds what earlier passes imported.
  */
 export interface UnappliedRedaction {
@@ -181,7 +187,7 @@ export interface ExportReport {
     requests: Record<string, number>;
     /** Gadget's side of this run, with its estimated credit cost. */
     gadget: GadgetUsage;
-    /** Rows refused this run (sum of the models' `conflicts`). */
+    /** Rows refused in this pass, by this run or one it resumed (sum of the models' `conflicts`). */
     conflicts: number;
     /** Of those, the rows the Kit deleted (sum of the models' `kitDeleted`). */
     kitDeleted: number;
@@ -204,8 +210,19 @@ export interface ExportReport {
      * until none is left).
      */
     unappliedRedactions: UnappliedRedaction[];
+    /**
+     * Shops installed in the source whose data was purged here (a done shop/redact), so none of it comes over
+     * (glow-kit#467). A count only: `onRedactedInstalled` is told which. Null when the source could not be asked. A
+     * warning: it changes neither `complete` nor the exit code.
+     */
+    redactedInstalledShops: number | null;
     /** True when every model finished and no file is left failed. Conflicts, unscoped files, not-seen rows and unapplied redactions are for the operator, and do not change it. */
     complete: boolean;
+}
+/** A Shop installed in the source that has a done shop/redact in the Kit. For the operator's own eyes: never log it. */
+export interface RedactedInstalledShop {
+    id: string;
+    domain: string | null;
 }
 /**
  * A Kit row a finished pass did not see in Gadget. `kit_created`: the export

@@ -157,6 +157,8 @@ async function compare(argv) {
         if (!manifest.models[m])
             throw new Stop(2, `--models: the manifest has no model ${JSON.stringify(m.slice(0, 40))}`);
     const models = manifest.importOrder.filter((m) => m !== "session" && (!wanted || wanted.includes(m)));
+    if (wanted && !models.length)
+        throw new Stop(2, "--models names no model to compare: give model names from the manifest (session is never compared), or leave --models out to compare them all");
     let cases = null;
     const casesPath = flags.get("--cases");
     if (casesPath) {

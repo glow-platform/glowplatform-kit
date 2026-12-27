@@ -34,6 +34,8 @@ export function portSchema(files, options) {
                 `  dialect: "postgresql",`,
                 `  schema: "./schema.ts",`,
                 `  out: "./migrations",`,
+                `  // Read by \`drizzle-kit migrate\` only: \`generate\` needs no database.`,
+                `  dbCredentials: { url: process.env.DATABASE_URL ?? "" },`,
                 `});`,
                 ``,
             ].join("\n"),

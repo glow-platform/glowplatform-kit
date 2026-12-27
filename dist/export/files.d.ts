@@ -73,6 +73,7 @@ export interface PlannedFile {
  */
 export declare function planFiles(tx: Pick<ExportDatabase, "query">, opts: {
     app: string;
+    idType: string;
     manifest: ExportManifest;
     plan: ModelPlan;
     rows: Array<Record<string, unknown>>;
@@ -82,7 +83,8 @@ export declare function planFiles(tx: Pick<ExportDatabase, "query">, opts: {
     pending: PlannedFile[];
     planned: number;
     skipped: number;
-    unscoped: number;
+    cleared: number;
+    settled: number;
 }>;
 export interface CopyContext {
     app: string;
@@ -135,5 +137,18 @@ export declare class CopyStopped extends Error {
 }
 /** How long to wait before retry `n` (1-based): the source's Retry-After (seconds or a date), else 1 s doubling. */
 export declare function retryWaitMs(retryAfter: string | null, n: number, now: number): number;
+/**
+ * Rows decided for the Source (takeSourceRows): their files are the Source's too (glow-kit#454). Runs before planFiles,
+ * in the page's transaction. A field empty in the Source is set to null. For the others the entry goes, unless the
+ * row still points at the copy it records, so planFiles plans the Source's file anew: the Kit may have deleted the
+ * earlier copy when it replaced it. Last, the pointers the rows hold now become what the ledger says the export left
+ * there, so the copy may replace them, and one that fails is retried by the next run. The Kit's own objects are not
+ * deleted. Returns the pointers set to null.
+ */
+export declare function takeFiles(tx: Pick<ExportDatabase, "query">, ctx: {
+    app: string;
+    plan: ModelPlan;
+    idType: string;
+}, rows: Array<Record<string, unknown>>): Promise<number>;
 /** Copy a page's pending files, `concurrency` at a time. URL refreshes are shared across the page. */
 export declare function copyPage(ctx: CopyContext, files: PlannedFile[], tally: FileTally): Promise<void>;

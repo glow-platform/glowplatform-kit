@@ -93,7 +93,7 @@ export async function runTokenHandover(o) {
             counts,
             gadgetRequests,
             totalGadgetRequests: Object.values(gadgetRequests).reduce((a, b) => a + b, 0),
-            complete: reports.some((r) => r.state === "verified" || r.skipped === "verified") && reports.every((r) => r.state === "verified" || r.state === "skipped"),
+            complete: reports.some((r) => r.state === "verified" || r.skipped === "verified") && reports.every((r) => r.state === "verified" || (r.state === "skipped" && r.skipped !== "not_found")),
         };
     };
     if (wanted?.length) {
@@ -122,10 +122,14 @@ export async function runTokenHandover(o) {
             found.push({ id: row.id, shop });
         }
     }
-    if (wanted)
-        for (const w of wanted)
-            if (!found.some((f) => f.shop === w) && !reports.some((r) => r.shop === w))
-                reports.push({ shop: w, state: "skipped", skipped: "not_requested" });
+    for (const w of wanted ?? []) {
+        if (found.some((f) => f.shop === w) || reports.some((r) => r.shop === w))
+            continue;
+        const held = parseShop(w) ? await o.auth.info(w) : null;
+        reports.push({ shop: w, state: "skipped", skipped: held ? "not_on_source" : "not_found" });
+        if (!held)
+            say(`handover: ${w}: not found: ${o.tokens.label} lists no such Shop and the Kit holds no token for it`);
+    }
     const known = await states.all();
     const todo = [];
     for (const f of found) {

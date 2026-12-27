@@ -28,7 +28,7 @@ export const REASONS = {
     handsApi: "hands api on: the reads it makes there happen where this scan cannot follow; write cases for them by hand",
 };
 const NOT_CHILDREN = new Set(["loc", "start", "end", "extra", "leadingComments", "trailingComments", "innerComments", "comments", "tokens", "range"]);
-function childrenOf(n) {
+export function childrenOf(n) {
     const out = [];
     for (const [k, v] of Object.entries(n)) {
         if (NOT_CHILDREN.has(k) || !v || typeof v !== "object")
@@ -39,17 +39,17 @@ function childrenOf(n) {
     }
     return out.sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
 }
-const WRAPPERS = new Set(["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression", "TypeCastExpression"]);
-function unwrap(n) {
+export const WRAPPERS = new Set(["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression", "TypeCastExpression"]);
+export function unwrap(n) {
     while (n && WRAPPERS.has(n.type))
         n = n.expression;
     return n;
 }
-const isIdent = (n, name) => !!n && n.type === "Identifier" && (name === undefined || n.name === name);
-const isMember = (n) => !!n && (n.type === "MemberExpression" || n.type === "OptionalMemberExpression");
-const isCall = (n) => !!n && (n.type === "CallExpression" || n.type === "OptionalCallExpression");
+export const isIdent = (n, name) => !!n && n.type === "Identifier" && (name === undefined || n.name === name);
+export const isMember = (n) => !!n && (n.type === "MemberExpression" || n.type === "OptionalMemberExpression");
+export const isCall = (n) => !!n && (n.type === "CallExpression" || n.type === "OptionalCallExpression");
 const isFunction = (n) => /Function|ArrowFunction|ObjectMethod|ClassMethod/.test(n.type) && Array.isArray(n.params);
-function propName(m) {
+export function propName(m) {
     if (!m.computed && isIdent(m.property))
         return m.property.name;
     const p = unwrap(m.property);
@@ -71,7 +71,7 @@ function apiPath(n, apiNames) {
 }
 const RUNTIME = Symbol("runtime");
 const join = (base, key) => (base ? `${base}.${key}` : key);
-function lookup(name, scope) {
+export function lookup(name, scope) {
     for (let i = scope.ancestors.length - 1; i >= 0; i--) {
         const a = scope.ancestors[i];
         if (isFunction(a) && a.params.some((p) => paramNames(p).includes(name)))
@@ -214,14 +214,14 @@ function sourceFiles(dir, rel = "") {
     }
     return out;
 }
-function pluginsFor(file) {
+export function pluginsFor(file) {
     if (/\.[mc]?ts$/.test(file))
         return ["typescript"];
     if (/\.tsx$/.test(file))
         return ["typescript", "jsx"];
     return ["jsx"];
 }
-function oneLine(s, max = 100) {
+export function oneLine(s, max = 100) {
     const t = s.replace(/\s+/g, " ").replace(/\(\s/g, "(").replace(/\s\)/g, ")").replace(/ \./g, ".").trim();
     return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }

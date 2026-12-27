@@ -180,6 +180,7 @@ function shopifyOptions(schema, field) {
     const o = schema.shopify?.fields?.[field];
     return o && typeof o === "object" ? o : undefined;
 }
+const UNIQUE_INDEX_TYPES = new Set(["string", "url", "color", "encryptedString", "email", "richText", "number", "belongsTo"]);
 function convertField(model, field, def, names, fields, options, warnings, origin) {
     const type = def.type;
     if (!isKnownFieldType(type))
@@ -197,6 +198,9 @@ function convertField(model, field, def, names, fields, options, warnings, origi
     if (Object.keys(validations).length)
         base.flags.validations = validations;
     const unique = def.validations?.unique;
+    if (unique && !UNIQUE_INDEX_TYPES.has(type)) {
+        warnings.push({ model, field, code: "unique-not-ported", message: `${model}.${field}: unique on a ${type} field gets no unique index, and nothing else enforces it. Add the index in a migration if the App relies on it.` });
+    }
     switch (type) {
         case "string":
         case "url":

@@ -64,4 +64,10 @@ export declare class GadgetRecordList<T = GadgetRecord> extends Array<T> {
     previousPage(): Promise<GadgetRecordList<T>>;
     toJSON(): T[];
 }
+/**
+ * What a `live: true` poll compares to tell whether a result changed. A list's
+ * JSON is its records only, as Gadget's, so its page info is added here: a row
+ * past the page moves `hasNextPage` and no record.
+ */
+export declare function liveKey(value: unknown): string | undefined;
 export {};

@@ -1,10 +1,11 @@
 import { type Principal, type ScopeTarget } from "../tenancy/index.js";
 import type { PageInfo } from "./client/wire.js";
+import { DEFAULT_PAGE_SIZE } from "./client/wire.js";
 import { type ColumnMeta, type FieldRef, type ModelMeta, type Schema } from "./schema.js";
 import { Sql } from "./sql.js";
 import type { Runner } from "./tx.js";
 import { type ValueHooks } from "./values.js";
-export declare const DEFAULT_PAGE_SIZE = 50;
+export { DEFAULT_PAGE_SIZE };
 export declare const MAX_PAGE_SIZE = 250;
 /** Relations nested inside relations in one `select`. */
 export declare const MAX_SELECT_DEPTH = 5;
@@ -30,7 +31,27 @@ export interface ReadContext {
      * The model the call names is the caller's to check (Engine #checkGrant).
      */
     canRead?: (model: string) => boolean;
+    /**
+     * Told when a read that states no size left rows out: the model, and for a nested list the parent's model and field.
+     * Every read fetches one row past its page for `hasNextPage`, so knowing this takes no query. Never given the
+     * arguments or a row.
+     */
+    onUnsized?: (model: string, list?: string) => void;
+    /** Set by readThenSignUrls: file URLs wait here until the read's transaction has committed. */
+    laterUrls?: LaterUrls;
 }
+export interface LaterUrls {
+    /** Calls the fileUrl hook for one file. */
+    start: Array<() => void>;
+    /** Settles once that file's record holds its url. */
+    done: Promise<void>[];
+}
+/**
+ * Run a read in its transaction, then sign its file URLs once that has committed (glow-kit#516): signing
+ * calls IAM, and a pooled connection must not sit idle in transaction meanwhile. Inside an action's
+ * transaction there is no commit to wait for, so the URLs are signed as the rows are shaped.
+ */
+export declare function readThenSignUrls<T>(ctx: ReadContext, read: (ctx: ReadContext) => Promise<T>): Promise<T>;
 export interface FindArgs {
     select?: unknown;
     filter?: unknown;
@@ -112,4 +133,3 @@ export declare function orderDirection(desc: boolean): string;
 export declare function findMany(ctx: ReadContext, model: ModelMeta, args?: FindArgs): Promise<Page>;
 export declare function findOne(ctx: ReadContext, model: ModelMeta, id: unknown, args?: FindArgs): Promise<Row | null>;
 export declare function findFirst(ctx: ReadContext, model: ModelMeta, args?: FindArgs): Promise<Row | null>;
-export {};

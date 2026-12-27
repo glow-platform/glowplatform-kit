@@ -106,10 +106,12 @@ export class Jobs {
     #retryAt = 0;
     #ensured = new Map();
     #inFlight = new Set();
+    #inFlightActions = new Map();
     #othersInFlight = 0;
     #counts = { started: 0, completed: 0, failed: 0 };
     #running = false;
     #stopped = false;
+    #leftRunning = 0;
     #loop;
     #wake;
     #scheduleTimer;
@@ -410,7 +412,7 @@ export class Jobs {
                     includeMetadata: true,
                 });
                 for (const job of jobs)
-                    this.#track(this.#run(job), webhook);
+                    this.#track(this.#run(job), webhook, job.data?.target ? actionKey(job.data.target) : job.name);
                 started += jobs.length;
                 if (jobs.length === batchSize || (perShop && jobs.length > 0))
                     stillOpen.push(q);
@@ -419,12 +421,14 @@ export class Jobs {
         }
         return started;
     }
-    #track(p, webhook) {
+    #track(p, webhook, action) {
         this.#inFlight.add(p);
+        this.#inFlightActions.set(p, action);
         if (!webhook)
             this.#othersInFlight += 1;
         p.finally(() => {
             this.#inFlight.delete(p);
+            this.#inFlightActions.delete(p);
             if (!webhook)
                 this.#othersInFlight -= 1;
         });
@@ -672,7 +676,7 @@ export class Jobs {
         const boss = await this.ready();
         await boss.deleteJob(queue, id);
     }
-    async stop(graceMs = 8_000) {
+    async stop(graceMs = STOP_GRACE_MS) {
         if (this.#stopped)
             return;
         this.#stopped = true;
@@ -685,10 +689,18 @@ export class Jobs {
             await Promise.allSettled([...this.#inFlight, ...(this.#ticking ? [this.#ticking] : [])]);
         })();
         await Promise.race([settled, delay(graceMs)]);
+        const stillRunning = (this.#leftRunning = this.#inFlight.size);
+        if (stillRunning) {
+            this.#logger.warn({ stillRunning, actions: [...this.#inFlightActions.values()], graceMs }, "jobs: stopping with jobs still running");
+        }
         await this.#starting?.catch(() => { });
         await this.#boss.stop({ graceful: false, close: false }).catch(() => { });
     }
+    get leftRunning() {
+        return this.#leftRunning;
+    }
 }
+export const STOP_GRACE_MS = 5_000;
 export function schedulesOffFromEnv(env) {
     const raw = (env.JOBS_SCHEDULES ?? "").trim().toLowerCase() || "on";
     if (raw !== "on" && raw !== "off")

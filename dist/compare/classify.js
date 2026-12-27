@@ -3,7 +3,8 @@ export const BUCKETS = ["redacted", "kit_created", "kit_changed", "gadget_change
 export const UNEXPLAINED = new Set(["kept_newer", "different"]);
 export const EXPLAINED = new Set(BUCKETS.filter((b) => !UNEXPLAINED.has(b)));
 export function classify(row, ledger) {
-    if (row.shopId !== null && ledger.redactedShops.has(row.shopId) && !row.onPlatform)
+    const redactedAt = row.shopId === null ? undefined : ledger.redactedShops.get(row.shopId);
+    if (redactedAt !== undefined && !row.onPlatform && row.gadgetCreatedAt !== null && row.gadgetCreatedAt <= redactedAt)
         return "redacted";
     const rows = ledger.rows ?? ledger.available;
     if (rows && row.onPlatform && !row.onGadget && row.ledger === null)
@@ -28,7 +29,8 @@ export function classify(row, ledger) {
     }
     if (row.onPlatform && row.ledger?.digest && row.platformDigest !== null && row.platformDigest !== row.ledger.digest)
         return "kit_changed";
-    if (row.onGadget && row.gadgetUpdatedAt !== null && ledger.importedAt !== null && row.gadgetUpdatedAt > ledger.importedAt)
+    const gadgetMoved = row.onPlatform ? row.gadgetUpdatedAt : row.gadgetCreatedAt;
+    if (row.onGadget && gadgetMoved !== null && ledger.importedAt !== null && gadgetMoved > ledger.importedAt)
         return "gadget_changed";
     if (row.conflict)
         return "conflict";
@@ -36,13 +38,13 @@ export function classify(row, ledger) {
 }
 const exists = async (db, table) => (await db.query(`select to_regclass($1)::text as t`, [table])).rows[0]?.t != null;
 export async function loadLedger(db, app) {
-    const redactedShops = new Set();
+    const redactedShops = new Map();
     const importedAt = new Map();
     try {
         if (await exists(db, "kit.gdpr_requests")) {
-            const r = await db.query(`select distinct shop_id from kit.gdpr_requests where topic = 'shop/redact' and status = 'done' and shop_id is not null`);
+            const r = await db.query(`select shop_id::text as shop_id, extract(epoch from max(received_at))::float8 * 1000 as ms from kit.gdpr_requests where topic = 'shop/redact' and status = 'done' and shop_id is not null group by shop_id`);
             for (const x of r.rows)
-                redactedShops.add(String(x.shop_id));
+                redactedShops.set(x.shop_id, Number(x.ms));
         }
         if (!(await exists(db, "kit.export_progress")) || !(await exists(db, "kit.export_row")))
             return { redactedShops, importedAt, available: false, reason: "no export ledger (kit.export_progress / kit.export_row) on this database" };

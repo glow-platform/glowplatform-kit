@@ -4,6 +4,8 @@ export declare const RPC_PATH = "/_kit/rpc";
 export declare const FIELD_ARGS: unique symbol;
 /** How FIELD_ARGS is spelled in JSON. */
 export declare const FIELD_ARGS_KEY = "$args";
+/** The rows a read that states no size returns. Here so the browser client has it without the server's read module. */
+export declare const DEFAULT_PAGE_SIZE = 50;
 export type FindArgs = {
     select?: Record<string | symbol, unknown>;
     filter?: unknown;

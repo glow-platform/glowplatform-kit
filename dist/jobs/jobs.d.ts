@@ -197,8 +197,16 @@ export declare class Jobs {
     }>>;
     /** Kit upkeep (#10): delete one job (a failed job whose key it would otherwise hold for good). */
     deleteJob(queue: string, id: string): Promise<void>;
-    /** Stop fetching, wait up to `graceMs` for running jobs, stop pg-boss. */
+    /**
+     * Stop fetching, wait up to `graceMs` for running jobs, stop pg-boss. A job still running then is logged, counted
+     * in `leftRunning`, and stays claimed until it expires. The default leaves the closers after this one, and the pool, their time
+     * inside the process's shutdown deadline (SHUTDOWN_DEADLINE_MS, glow-kit#499).
+     */
     stop(graceMs?: number): Promise<void>;
+    /** How many jobs stop() gave up waiting for. Their bodies run on, and may still hold a pool connection. */
+    get leftRunning(): number;
 }
+/** How long stop() waits for running jobs by default: under the 8 s shutdown deadline, which starts earlier. */
+export declare const STOP_GRACE_MS = 5000;
 export declare function schedulesOffFromEnv(env: Env): boolean;
 export {};

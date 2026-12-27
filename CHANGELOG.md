@@ -2,7 +2,162 @@
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
-## Unreleased
+## 0.27.0 (2026-12-25)
+
+A minor release, because calls that used to answer can now be refused. No schema change. One option is removed, from a
+type only: `enforceOnGlobalActions`, which was never read.
+
+**0.26.0 was never published.** This version holds everything in it. If you come from 0.25.0, read the 0.26.0 section
+below too, first of all its table of commands that can now fail.
+
+**Check your App first: these can now fail, or do something else, where they used to pass.** The entries below explain
+them.
+
+| Where | What happens now | When |
+|---|---|---|
+| A global action that calls `preventCrossShopDataAccess` | 403 `GGT_PERMISSION_DENIED` | the record is another Shop's, is `null`, or was read without its Shop |
+| Code that passes `enforceOnGlobalActions` | the typecheck fails | always: remove the option |
+| A read with `after`, `before` or `last` on a nested list | 400 | always |
+| `submit` of a `useActionForm` with `findBy` | resolves with an error and saves nothing | the record is still loading, or failed to load |
+| `submit` of a `useActionForm` that stays paused while `findBy` changes | resolves with an error and saves nothing | always, after the change: load the record, or give the form a React `key` per record |
+| A request with a body | 503 with `Retry-After`, part-way through the body | the body budget fills while it arrives |
+| `glow-kit export --take-source-row` | exit 1 | Gadget's file for that row could not be copied |
+| `gdpr.onCustomerRedact` | is called again | an operator replays a `customers/redact` that was done: the hook must bear a second run |
+| A job that needs 5 to 8 s after SIGTERM | is left claimed, and runs again | always; it used to finish |
+
+- **`preventCrossShopDataAccess` now checks the record in a global action**. It returned without checking
+  anything there, so an action that read a record by the caller's id went on with another Shop's. For a Shop caller it
+  now refuses, with `GGT_PERMISSION_DENIED`, a record of another Shop and a record that carries no Shop. **Check your
+  global actions that call it:** the record needs `shopId` (or `shop`, or your `shopBelongsToField`) in its `select`,
+  a missing record (`null`) is refused too, and a `shopifyShop` record needs `{ shopBelongsToField: "id" }`. The option
+  `enforceOnGlobalActions`, which was never read, is gone from the type. Model actions and the backend caller are
+  unchanged.
+- **A nested list now refuses `after`, `before` and `last`**. They were dropped without an error: a loop over
+  `after` read the same first page for ever, and `last` answered the first rows. Such a read is now a 400 that names the
+  list. `first` works as before. To page further, read the child model with `findMany`, filtered by the parent.
+- **Requests that send headers and no body no longer make other requests answer 503**. The body budget reserved
+  each declared `Content-Length` before any byte arrived, so a few idle connections filled it. Bytes are now counted as
+  they arrive.
+- **A read signs private file URLs after its transaction has committed**. `findMany`, `findOne` and `findFirst`
+  held a pooled connection idle in transaction while IAM signed, and slow signing could fail the whole read at the 8 s
+  bound instead of answering `url: null`. A custom `compat.fileUrl` is now called after the commit too, so that bound
+  no longer covers it. Concurrent reads of one file now make one `signBlob` call. A read inside an action's transaction
+  is unchanged.
+- **`previousPage()` and `nextPage()` on a record list now return the neighbouring page**. With no `first` or
+  `last`, `previousPage()` returned the first rows instead of the page before. After `previousPage()`, `nextPage()`
+  returned the last rows instead of the next page.
+- **A `shop/redact` purge that keeps failing now raises its error within a day**. The retry delay had no cap, so
+  the 25th retry, the one that logs `job failed for good` and reports the error, came about 6 days later. Delays are now
+  at most an hour. A purge job already queued keeps its old delays.
+- **A job still running at SIGTERM no longer makes the process exit 1**. `jobs.stop()` waited 8 s, as long as
+  the shutdown deadline that is armed before it, so the deadline fired first: the closers after it, the last Sentry
+  flush and the pool's end were skipped. It now waits 5 s, logs the actions it leaves running, and the process closes
+  the rest and exits 0. A job needing 5 to 8 s of a shutdown used to finish; it is now left claimed and runs again.
+- **A narrow `syncSince` reconcile no longer hides older misses**. It marked each model as fetched up to now,
+  so later reconciles never looked at the time it had skipped. The mark now moves only when `since` reaches back to the
+  last full fetch less an hour. A queued run with a narrow `since` also no longer counts as covering a wider request:
+  a wider `since` widens it, and a request with none (the nightly pass, a resume) is followed by a reconciliation.
+- **Replaying a redaction runs it again**. A `refused` or `halted` request stayed that way after its delivery was
+  replayed, and so did a `done` `customers/redact`: the replay answered ok and nothing was deleted. A replay now runs a
+  `refused` request once the reason is gone, a `halted` `shop/redact` from its first step, and a `done`
+  `customers/redact` (its `gdpr.onCustomerRedact` hook included). A `done` `shop/redact` is still left alone.
+- **`customers/redact` no longer reads every Shop's child rows**. Cascade rows were matched by casting the foreign
+  key to text, so Postgres could not use its index and the cost grew with the App's total rows. The column is now
+  compared as its own type. The same cast is gone from the check `shop/redact` makes on each page of files.
+- **A file removed in Gadget is now removed by the export too**. An empty file field was skipped, which had two
+  effects. A file that had failed to copy and was then removed kept every later export incomplete. A file already
+  copied stayed on the App's row, and nothing said so. The first now leaves `kit.file_migration`; the second has its
+  pointer set to null, counted in the new `files.cleared`, unless the App has replaced the file, which is a
+  `kit_changed` conflict. Stored bytes are not deleted.
+- **Taking Gadget's row now takes its files too**. `--take-source-row` wrote the columns, reported no conflict and
+  left the App's own file on the row for good. The file is now copied, or set to null where Gadget has none, also when
+  the file is all that differs. The App's own file stays in storage, unreferenced.
+- **The export warns when a Shop installed in Gadget had its data purged here**. Its rows were, and are, kept out;
+  now the operator is told. The report has a count, `redactedInstalledShops`; the Shops are named only on a terminal.
+  The exit code does not change. It costs one Gadget request per 250 Shops, only when there is a finished shop/redact.
+- **`useActionForm` no longer saves one record's values onto another**. When `findBy` changed on a mounted form,
+  the form kept the old record's values until the new one loaded, or for good if that load failed, and `submit` sent
+  them under the new id. The form now goes back to `defaultValues` on the change, and `submit` with a `findBy` record
+  that is not loaded yet runs nothing: it resolves with an error, also on `errors.root`. After a change of `findBy` that
+  holds with `pause: true` too. **A paused form that stays on one record still saves**, as before: it sends its
+  `defaultValues` with what was typed, without having read the record.
+- **A live read updates when only its page info changes**. With `live: true`, a row added past the page changes
+  `hasNextPage` and no record, so the read never told the App. It now does, so a component can render once more.
+- **A new App's README names the installed package for `generateKeyEntry`**. It named a package that does not
+  exist. The README now has a command that sets a local key without printing it.
+
+## 0.26.0 (2026-12-23)
+
+**Never published:** Apps get these changes in 0.27.0.
+
+A minor release, because commands that used to exit 0 can now fail. No schema change, no option is removed, and an App
+gets the same rows from every read.
+
+**Check your scripts first: these commands can now fail where they used to exit 0.** Each did less than it was asked,
+or missed something, and said nothing. The entries below explain them.
+
+| Command | Exits | When |
+|---|---|---|
+| `glow-kit export`, run again after it stopped | 4 | a row it refused before the stop is still open |
+| `glow-kit export` | 6 | a customer's redaction request came after the Shop's old `shop/redact` finished |
+| `glow-kit export --models <names>` | 2 | a name is not in the manifest, or the list is empty |
+| `glow-kit compare` | 4 | a row is missing on the Platform, or a wrong value is read through a relation, and a later change no longer excuses it |
+| `glow-kit compare --cases <file>` | 1 | an admin case names a model the manifest does not have |
+| `glow-kit compare --models <names>` | 2 | the list is empty, or names only `session` |
+| `glow-kit handover-tokens --shop <domain>` | 1 | neither Gadget nor the Kit knows the Shop |
+
+- **`glow-kit check-reads` finds reads that state no size**. A `findMany` or `useFindMany` with no `first`, and a
+  nested list with no size, return 50 rows and say nothing about the rest, on Gadget and on the Kit. The new command
+  fails on each one with its file and line, lists what it could not follow as not checked, and accepts a line marked
+  `check-reads-ok: <reason>`. `glow-kit assess` reports the same reads as `unsized-read`, so an App whose report had
+  nothing for an agent can now have some. No read behaves differently.
+- **A running App warns when a read with no size leaves rows out**. One log line for each model and process, with
+  the model and, for a nested list, its parent and field; never the filter or a row. It adds no query. Rows returned
+  do not change.
+- **A new App's Node range is the Kit's own**. The new-App template wrote `>=24 <27` while the Kit it installs
+  supports `>=24 <25`, so a developer on Node 25 or 26 was told both. The template now reads the range from the Kit's
+  `package.json`. An App created before this keeps its range: set `engines.node` to `>=24 <25` there by hand.
+- **An export that stopped and was run again reports every row it refused**. The second run counted only the
+  pages it read itself, so it could say 0 conflicts and exit 0 while a row refused before the stop was still open in
+  `kit.export_conflict`. `conflicts`, `kitDeleted`, `kitChanged` and `filesUnscoped` now come from the ledger, for the
+  whole pass, and the exit code follows them, also when an older Kit started the pass. No table changes. A
+  file with no Shop that Gadget has since cleared is dropped from `kit.file_migration`, so it is not counted for ever.
+- **`glow-kit export --pass-since <time>`** (`passSince` from code) resumes an unfinished export only when it began at
+  or after that time; an older one is given up and every model is read again. Without it nothing changes. It is
+  for a cutover's final export, made once Gadget is quiet: resuming an export from before then left rows that had
+  changed since with their old value, and called the run complete.
+- **`glow-kit compare` no longer passes on three kinds of missing data**. A run that exited 0 can
+  now exit 4 or 1; each one is a difference to look at, not a new fault in the data.
+  - A row missing on the Platform is `gadget_changed` only when Gadget made it after the import. Until now a later
+    update in Gadget was enough, so a row the export left out passed as soon as somebody edited it.
+  - A row missing on the Platform is `redacted` only when Gadget made it before the Shop's shop/redact. The rows of a
+    Shop that came back after it are now `different`.
+  - An admin case whose model the manifest does not have now fails (`NO_SUCH_MODEL`, exit 1). It was skipped.
+  - A wrong value read through a belongsTo or a hasOne is no longer explained by a later change to the row that reads
+    it, only by the related record's own row.
+- **`glow-kit compare --models ""` stops with exit 2**. An empty value, as from an unset shell variable, compared
+  no model and exited 0, which reads as a pass. So did `--models session`, since sessions are never compared. A value
+  that leaves no model to compare is now refused before anything is read from Gadget.
+- **A bulk webhook replay works on the Platform**. `glow-kit webhooks replay --app ...` stopped with `wrong app`
+  for every App whose `defineApp` id differs from its Platform id, because it wanted the database named for the first.
+  It now checks the database against the Platform id the command runs as. `--app` is still the `defineApp` id. In code,
+  `replayWebhooks` takes an optional `platformId`; without it nothing changes.
+- **`glow-kit export --models` refuses a model name the manifest does not have**, and an empty list. It dropped
+  the name in silence, so that model's rows were not copied and the run could still end complete with exit 0. It now
+  exits 2, names every unknown model and asks Gadget nothing. **If a script of yours passes a name that is not a
+  model, it stops working:** correct the name.
+- **`drizzle-kit migrate` runs with the config `port-schema` writes**. The config named no database, so the
+  porting playbook's local migration step failed. It now reads `DATABASE_URL`. An App already ported keeps its own
+  `drizzle.config.ts` until `port-schema` runs again.
+- **`port-schema` warns when it drops a `unique`**. Only text, number and belongsTo fields get the unique
+  index; on any other type the rule was lost in silence. `report.json` now has a `unique-not-ported` warning for each.
+- **`handover-tokens` no longer succeeds for a Shop it could not find**. A `--shop` that neither Gadget nor the
+  Kit knows is reported `not_found`, and the run exits 1. A Shop that installed on the Kit after the move is reported
+  `not_on_source` and still exits 0. Both replace the report's `not_requested`.
+- **A customer's redaction request from after a Shop reinstalled is no longer hidden by the Shop's old shop/redact**. The export treated any finished `shop/redact` as covering every request Gadget handled for that Shop, whatever
+  the dates, so a later one was not listed and the run did not exit 6. It now covers what Gadget received before it
+  finished. A later `customers/redact` stays covered for a Shop the Kit has not seen back since. An export that
+  used to end clean can now list a request and exit 6: apply it as the README's cutover runbook says.
 
 ## 0.25.0 (2026-12-22)
 

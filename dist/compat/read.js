@@ -1,11 +1,11 @@
 import { scopeCondition } from "../tenancy/index.js";
-import { FIELD_ARGS_KEY } from "./client/wire.js";
+import { DEFAULT_PAGE_SIZE, FIELD_ARGS_KEY } from "./client/wire.js";
 import { errors, stringifyQuoting } from "./errors.js";
 import { SHOP_SESSION_ROLE } from "./permissions.js";
 import { TEXT_TYPES } from "./schema.js";
 import { q, Sql } from "./sql.js";
 import { decodeValue, encodeValue, parseId, selectExpr, stateString } from "./values.js";
-export const DEFAULT_PAGE_SIZE = 50;
+export { DEFAULT_PAGE_SIZE };
 export const MAX_PAGE_SIZE = 250;
 export const MAX_SELECT_DEPTH = 5;
 export const MAX_SELECT_NODES = 25_000;
@@ -13,6 +13,16 @@ export const MAX_FILTER_DEPTH = 32;
 export const MAX_IN_LIST = 10_000;
 export const MAX_SEARCH_WORDS = 64;
 export const MAX_SQL_PARAMS = 30_000;
+export async function readThenSignUrls(ctx, read) {
+    if (ctx.runner.inTransaction)
+        return read(ctx);
+    const later = { start: [], done: [] };
+    const data = await ctx.runner.read(() => read({ ...ctx, laterUrls: later }));
+    for (const start of later.start)
+        start();
+    await Promise.all(later.done);
+    return data;
+}
 const OBJECT_TYPES = new Set(["richText", "file", "roleList"]);
 export function planSelect(schema, model, select, root, depth = 0) {
     if (depth > MAX_SELECT_DEPTH)
@@ -49,12 +59,14 @@ export function planSelect(schema, model, select, root, depth = 0) {
         if (ref.kind === "hasMany" || ref.kind === "hasManyThrough") {
             const edges = v.edges;
             const node = edges && typeof edges === "object" ? edges.node : undefined;
+            const args = v[FIELD_ARGS_KEY] ?? {};
+            refuseNestedPaging(args, `${model.name}.${ref.name}`);
             plan.relations.push({
                 out,
                 ref,
                 plan: planSelect(schema, target, node && typeof node === "object" ? node : { id: true }, false, depth + 1),
                 connection: {
-                    args: v[FIELD_ARGS_KEY] ?? {},
+                    args,
                     edges: edges ? { node: Boolean(node), cursor: Boolean(edges && typeof edges === "object" && edges.cursor) } : null,
                     pageInfo: v.pageInfo && typeof v.pageInfo === "object" ? v.pageInfo : null,
                 },
@@ -65,6 +77,13 @@ export function planSelect(schema, model, select, root, depth = 0) {
         }
     }
     return plan;
+}
+function refuseNestedPaging(args, list) {
+    for (const name of ["after", "before", "last"]) {
+        if (args[name] === undefined || args[name] === null)
+            continue;
+        throw errors.badRequest(`\`${name}\` is not supported on the nested list \`${list}\`: a nested list takes \`first\` only. To page further, read its model with findMany, filtered by the parent.`);
+    }
 }
 function requireRead(ctx, model) {
     if (ctx.canRead && !ctx.canRead(model.name))
@@ -505,6 +524,8 @@ export async function findMany(ctx, model, args = {}) {
         }
         offset0 = start;
     }
+    if (more && first === null && last === null)
+        ctx.onUnsized?.(model.name);
     const records = await shape(ctx, plan, rows);
     const cursorAt = (i) => mode === "id" ? encodeCursor({ kind: "id", id: String(rows[i].id) }) : encodeCursor({ kind: "offset", n: offset0 + i });
     return {
@@ -539,11 +560,16 @@ function selectColumns(plan, a) {
     return [...need.values()].map((c) => `${selectExpr(a, c)} as "${c.key}"`).join(", ");
 }
 async function shape(ctx, plan, rows) {
+    const later = ctx.laterUrls;
+    const sign = ctx.hooks.fileUrl;
+    const hooks = later && sign
+        ? { ...ctx.hooks, fileUrl: (file, at) => new Promise((resolve) => later.start.push(() => resolve((async () => sign(file, at))()))) }
+        : ctx.hooks;
     const urls = [];
     const out = rows.map((row) => {
         const rec = {};
         for (const s of plan.scalars) {
-            const value = decodeValue(s.column, row[s.column.key], s.sub, ctx.hooks, plan.model.name);
+            const value = decodeValue(s.column, row[s.column.key], s.sub, hooks, plan.model.name);
             rec[s.out] = value;
             const file = s.column.gadgetType === "file" ? value : null;
             if (file && file.url instanceof Promise)
@@ -553,7 +579,10 @@ async function shape(ctx, plan, rows) {
             rec.__typename = plan.model.typename;
         return rec;
     });
-    await Promise.all(urls);
+    if (later)
+        later.done.push(...urls);
+    else
+        await Promise.all(urls);
     for (const rel of plan.relations)
         await loadRelation(ctx, plan, rel, rows, out);
     return out;
@@ -600,7 +629,8 @@ async function loadRelation(ctx, plan, rel, rows, out) {
         from = `${q(childModel.table)} ${a}`;
     }
     const args = rel.connection?.args ?? {};
-    const limit = rel.ref.kind === "hasOne" ? 1 : (pageSize(args.first, "first") ?? DEFAULT_PAGE_SIZE);
+    const first = rel.ref.kind === "hasOne" ? 1 : pageSize(args.first, "first");
+    const limit = first ?? DEFAULT_PAGE_SIZE;
     const filter = compileFilter(c, childModel, args.filter, a);
     const sort = compileSort(c, childModel, args.sort, a);
     const order = [...sort, { expr: `${a}."id"`, desc: false }].map((t) => `${t.expr} ${orderDirection(t.desc)}`).join(", ");
@@ -624,6 +654,8 @@ async function loadRelation(ctx, plan, rel, rows, out) {
             return;
         }
         const more = entry.records.length > limit;
+        if (more && first === null)
+            ctx.onUnsized?.(childModel.name, `${plan.model.name}.${rel.ref.name}`);
         out[i][rel.out] = connectionOf(rel, entry.records.slice(0, limit), more, entry.rows.slice(0, limit));
     });
 }

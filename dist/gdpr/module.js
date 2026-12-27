@@ -8,6 +8,7 @@ import { readInstallState } from "./state.js";
 import { readUninstallStamp } from "./uninstall-stamp.js";
 export const GDPR_PURGE_ACTION = "kit:gdpr-purge";
 export const GDPR_QUEUE = "gdpr";
+const PURGE_RETRIES = { retryCount: 25, maxInterval: 60 * 60_000 };
 export const GDPR_ENV = {
     GDPR_PURGE_BATCH_SIZE: "Rows per shop/redact delete statement (default 5000).",
     GDPR_PURGE_PASS_MS: "How long one shop/redact purge pass runs before the next pass takes over (default 240000).",
@@ -21,6 +22,12 @@ function runtimeFor(runtimes, ctx) {
     if (!rt)
         throw new Error("gdpr: the Kit's compliance module is not running in this server");
     return rt;
+}
+function addCounts(before = {}, now) {
+    const out = { ...before };
+    for (const [model, n] of Object.entries(now))
+        out[model] = (out[model] ?? 0) + n;
+    return out;
 }
 const idString = (v) => {
     const s = typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "string" ? v.trim() : "";
@@ -38,10 +45,12 @@ async function record(rt, ctx, fields) {
     const domain = ctx.shop.domain.toLowerCase();
     const customer = ctx.topic !== "shop/redact";
     const root = rt.plan?.root;
-    const rows = await rt.db.transaction(async (tx) => {
+    const reopen = fields.reason ? undefined : fields.reopen;
+    return rt.db.transaction(async (tx) => {
         let reduce = customer;
-        if (customer) {
+        if (customer || reopen)
             await tx.query(SHOP_REQUEST_LOCK, [domain]);
+        if (customer) {
             if (root) {
                 const shop = await tx.query(`select "${root.stateColumn}" as state from "${root.table}" where lower("${root.domainColumn}") = $1 for share`, [domain]);
                 if (shop.rows.length === 1 && readInstallState(shop.rows[0].state) === "installed")
@@ -63,10 +72,16 @@ async function record(rt, ctx, fields) {
               $6, $7, case when $6 in ('refused') then now() end, $9::jsonb
        on conflict (webhook_id) do update set updated_at = now()
        returning *, (xmax = 0) as inserted`, [ctx.webhookId, ctx.topic, domain, fields.shopId, JSON.stringify(fields.payload ?? {}), fields.status, fields.reason, reduce, JSON.stringify(progress)]);
-        return res.rows;
+        const row = res.rows[0];
+        if (row.inserted || !reopen?.includes(row.status))
+            return { row, inserted: row.inserted, reopened: false };
+        const { done: _done, tokenStamp: _stamp, ...kept } = row.progress;
+        const again = await tx.query(`update kit.gdpr_requests
+          set status = 'running', reason = null, finished_at = null, shop_id = $2, lease_until = null, lease_token = null, progress = $3::jsonb, updated_at = now()
+        where id = $1
+        returning *`, [row.id, fields.shopId, JSON.stringify({ ...kept, ...progress })]);
+        return { row: again.rows[0], inserted: false, reopened: true };
     });
-    const row = rows[0];
-    return { row, inserted: row.inserted };
 }
 async function cutLateDelivery(rt, ctx, shopId) {
     const root = rt.plan?.root;
@@ -145,7 +160,8 @@ export function complianceHandlers(runtimes, options = {}) {
         const who = customerOf(ctx.payload, "orders_to_redact");
         const hash = customerHashes(rt.hashKeys, who);
         const kept = { shop_id: ctx.payload?.shop_id ?? null, shop_domain: ctx.payload?.shop_domain ?? null, customer: { id: who.id, ...(hash ? { hash } : {}) }, orders_to_redact: who.orders };
-        const { row } = await record(rt, ctx, { shopId, payload: kept, status: refusal ? "refused" : "running", reason: refusal });
+        const reopen = who.id || who.email || who.phone || who.orders.length ? ["refused", "done"] : [];
+        const { row, reopened } = await record(rt, ctx, { shopId, payload: kept, status: refusal ? "refused" : "running", reason: refusal, reopen });
         const logger = ctx.logger.child({ gdpr: { requestId: row.id, topic: ctx.topic, shop: ctx.shop.domain } });
         const late = await cutLateDelivery(rt, ctx, shopId);
         if (late)
@@ -156,6 +172,8 @@ export function complianceHandlers(runtimes, options = {}) {
         }
         if (row.status !== "running")
             return;
+        if (reopened)
+            logger.info("gdpr: customers/redact replayed; running it again");
         const appErasure = async () => {
             if (!options.onCustomerRedact)
                 return;
@@ -188,8 +206,11 @@ export function complianceHandlers(runtimes, options = {}) {
         const result = await redactCustomer(runnerDeps(rt), shopId, ctx.shop.domain, who);
         const rows = Object.values(result.deleted).reduce((a, b) => a + b, 0);
         const anon = Object.values(result.anonymised).reduce((a, b) => a + b, 0);
-        await rt.db.query(`update kit.gdpr_requests set status = 'done', progress = $2::jsonb, batches = $3, rows_deleted = $4, rows_anonymised = $5, files_deleted = $6,
-              started_at = coalesce(started_at, received_at), finished_at = now(), updated_at = now() where id = $1`, [row.id, JSON.stringify({ deleted: result.deleted, anonymised: result.anonymised, ...(deliveries ? { deliveries } : {}) }), result.batches, rows, anon, result.files]);
+        const before = row.progress;
+        const handled = (before.deliveries ?? 0) + deliveries;
+        await rt.db.query(`update kit.gdpr_requests set status = 'done', progress = $2::jsonb, batches = batches + $3, rows_deleted = rows_deleted + $4,
+              rows_anonymised = rows_anonymised + $5, files_deleted = files_deleted + $6,
+              started_at = coalesce(started_at, received_at), finished_at = now(), updated_at = now() where id = $1`, [row.id, JSON.stringify({ deleted: addCounts(before.deleted, result.deleted), anonymised: addCounts(before.anonymised, result.anonymised), ...(handled ? { deliveries: handled } : {}) }), result.batches, rows, anon, result.files]);
         logger.info({ deleted: result.deleted, anonymised: result.anonymised, files: result.files, deliveries }, "gdpr: customers/redact done");
     };
     const shopRedact = async (ctx) => {
@@ -212,7 +233,7 @@ export function complianceHandlers(runtimes, options = {}) {
                     level = "warn";
             }
         }
-        const { row, inserted } = await record(rt, ctx, { shopId: shop?.id ?? null, payload: ctx.payload, status: refusal ? "refused" : "running", reason: refusal });
+        const { row, inserted, reopened } = await record(rt, ctx, { shopId: shop?.id ?? null, payload: ctx.payload, status: refusal ? "refused" : "running", reason: refusal, reopen: ["refused", "halted"] });
         const logger = ctx.logger.child({ gdpr: { requestId: row.id, topic: ctx.topic, shop: ctx.shop.domain } });
         if (inserted && refusal)
             logger[level]({ reason: refusal }, "gdpr: shop/redact refused; nothing deleted");
@@ -221,7 +242,9 @@ export function complianceHandlers(runtimes, options = {}) {
         const retained = Object.fromEntries((rt.plan?.models ?? []).filter((m) => m.retain).map((m) => [m.model, m.retain]));
         if (inserted)
             logger.info({ shopId: row.shop_id, retained }, "gdpr: shop/redact accepted: the Shop is uninstalled; purging in the background");
-        await rt.enqueuePass(row.id, `gdpr-purge:${row.id}:p1`);
+        if (reopened)
+            logger.info({ shopId: row.shop_id }, "gdpr: shop/redact replayed: the Shop is uninstalled; purging again in the background");
+        await rt.enqueuePass(row.id, `gdpr-purge:${row.id}:${row.passes ? `again:${row.passes}` : "p1"}`);
     };
     return {
         "customers/data_request": { handler: dataRequest },
@@ -264,7 +287,7 @@ export function gdprModule(opts) {
                     return schema;
                 },
                 async enqueuePass(requestId, id, startAt) {
-                    await kit.jobs.enqueue(target, { requestId }, { id, onDuplicateID: "ignore", queue: GDPR_QUEUE, retries: 25, ...(startAt ? { startAt } : {}) }, { internal: true, unlimited: true });
+                    await kit.jobs.enqueue(target, { requestId }, { id, onDuplicateID: "ignore", queue: GDPR_QUEUE, retries: PURGE_RETRIES, ...(startAt ? { startAt } : {}) }, { internal: true, unlimited: true });
                 },
             };
             opts.runtimes.set(kit.api, rt);

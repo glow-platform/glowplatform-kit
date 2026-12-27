@@ -97,11 +97,17 @@ export class SyncService {
                 await this.#enqueueStep(tx, id, 0, Math.max(0, Math.floor(opts.delayMs ?? 0)));
                 return { runId: id, queued: true };
             }
-            const active = await tx.query(`select id::text as id, kind, status, then_kind from kit.sync_runs where shop_domain = $1 and status in ('queued', 'running') for update`, [domain]);
+            const active = await tx.query(`select id::text as id, kind, models, since, status, then_kind from kit.sync_runs where shop_domain = $1 and status in ('queued', 'running') for update`, [domain]);
             const run = active.rows[0];
             if (!run)
                 throw new Error(`sync: the Shop's active run ended while queueing; try again`);
-            const covered = run.status === "queued" && KIND_RANK[run.kind] >= KIND_RANK[kind];
+            let covered = run.status === "queued" && KIND_RANK[run.kind] >= KIND_RANK[kind] && models.every((m) => run.models.includes(m));
+            if (covered && run.since && (!since || run.since > since)) {
+                if (since)
+                    await tx.query(`update kit.sync_runs set since = $2 where id = $1`, [run.id, since]);
+                else
+                    covered = false;
+            }
             if (!covered && (!run.then_kind || KIND_RANK[run.then_kind] < KIND_RANK[kind])) {
                 await tx.query(`update kit.sync_runs set then_kind = $2 where id = $1`, [run.id, kind]);
             }
@@ -757,9 +763,11 @@ export class SyncService {
         if (extra.error)
             this.#bump(run, name, {}, extra.error);
         else if (run.started_at) {
+            const bound = this.#bound.get(name)?.spec.updatedAtFilter ? run.since : null;
             await this.#deps.db.query(`insert into kit.sync_models (shop_domain, model, completed_at)
          select $1, $2, $3 where exists (select 1 from kit.sync_runs r where r.id = $4 and r.status = 'running' and r.lease_token = $5)
-         on conflict (shop_domain, model) do update set completed_at = greatest(kit.sync_models.completed_at, excluded.completed_at)`, [run.shop_domain, name, run.started_at, run.id, run.lease_token]);
+         on conflict (shop_domain, model) do update set completed_at = greatest(kit.sync_models.completed_at, excluded.completed_at)
+           where $6::timestamptz is null or $6 <= kit.sync_models.completed_at - $7 * interval '1 millisecond'`, [run.shop_domain, name, run.started_at, run.id, run.lease_token, bound, RECONCILE_OVERLAP_MS]);
         }
         await this.#save(run, { model_index: run.model_index + 1, phase: "list", cursor: null, pages: 0, bulk_id: null, bulk_url: null, attempts: 0, stats: run.stats });
     }

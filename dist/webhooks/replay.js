@@ -49,8 +49,11 @@ export async function replayWebhooks(deps, selection) {
     const { db, jobs } = deps;
     const database = (await db.query(`select current_database() as name`)).rows[0]?.name ?? "";
     const owner = /^a_(.+)$/.exec(database)?.[1];
-    if (owner !== undefined && owner !== app)
-        return { ok: false, reason: "wrong app", message: `the database ${database} is App ${JSON.stringify(owner)}'s, not ${JSON.stringify(app)}'s` };
+    const own = deps.platformId ?? app;
+    if (owner !== undefined && owner !== own) {
+        const why = deps.platformId ? ` (the Platform id App ${JSON.stringify(app)} runs as)` : "";
+        return { ok: false, reason: "wrong app", message: `the database ${database} is App ${JSON.stringify(owner)}'s, not ${JSON.stringify(own)}'s${why}` };
+    }
     const matches = `status = 'dead' and dead_at >= $1 and dead_at < $2 and last_error ~ $3`;
     const range = [since.toISOString(), until.toISOString(), pattern];
     const found = await db.query(`select id::text as id, topic, shop_domain, count(*) over ()::int as matched
