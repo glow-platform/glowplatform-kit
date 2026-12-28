@@ -1,6 +1,7 @@
 import { logLimiter } from "../health/log-limit.js";
 export const USAGE_FLUSH_MS = 1_000;
 export const CLOSE_WAIT_MS = 2_000;
+const ASK_AGAIN_MS = 50;
 const FLUSH_SQL = `insert into kit.usage_daily (day, shop_domain, events, updated_at)
 select d, s, n, $4 from unnest($1::date[], $2::text[], $3::bigint[]) as t(d, s, n)
 on conflict (day, shop_domain) do update set events = kit.usage_daily.events + excluded.events, updated_at = excluded.updated_at`;
@@ -19,6 +20,8 @@ export class UsageMeter {
     #writing;
     #doubtful = new Map();
     #shouldLog = logLimiter();
+    #running = false;
+    #askUntil;
     #closed = false;
     #closing;
     #flushing;
@@ -61,8 +64,11 @@ export class UsageMeter {
     }
     async #close() {
         let timer;
+        const over = new AbortController();
         const waited = new Promise((resolve) => (timer = setTimeout(resolve, CLOSE_WAIT_MS)));
-        await Promise.race([this.flush().then(() => (this.#open() ? this.flush() : undefined)), waited]);
+        this.#askUntil ??= performance.now() + CLOSE_WAIT_MS;
+        await Promise.race([this.#writeRest(this.#askUntil, over.signal), waited]);
+        over.abort();
         clearTimeout(timer);
         live.delete(this);
         const missing = [...this.#pending];
@@ -82,6 +88,22 @@ export class UsageMeter {
             return;
         this.deps.logger?.error({ usage: named(missing), ...(unknown.length ? { unknown } : {}), ...(webhooks.length ? { webhooks } : {}) }, "webhook usage counts not written before this process closed. `usage` is missing from kit.usage_daily. `unknown` is missing unless pg_xact_status(xid) is 'committed'. `webhooks` is missing only if pg_xact_status(xid) is 'committed'. Add any shortfall by hand");
     }
+    async #writeRest(askUntil, over) {
+        await this.flush();
+        let another = true;
+        while (this.#open() && !over.aborted) {
+            if (this.#running && performance.now() < askUntil) {
+                await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_MS));
+                if (over.aborted)
+                    return;
+            }
+            else if (another)
+                another = false;
+            else
+                return;
+            await this.flush();
+        }
+    }
     #open() {
         return this.#pending.size > 0 || this.#unsettled !== undefined || this.#doubtful.size > 0;
     }
@@ -100,6 +122,7 @@ export class UsageMeter {
         }, this.deps.flushMs).unref();
     }
     async #flush() {
+        this.#running = false;
         if (this.#unsettled && !(await this.#settle()))
             return;
         if (this.#doubtful.size && !(await this.#settleDoubtful()))
@@ -159,6 +182,7 @@ export class UsageMeter {
         if (this.#unsettled !== asked)
             return true;
         if (status === "in progress") {
+            this.#running = true;
             this.#warn(new Error("the last write is still running on the server"));
             return false;
         }
@@ -186,8 +210,12 @@ export class UsageMeter {
         const forgotten = [];
         for (const { xid, status } of answers) {
             const key = this.#doubtful.get(xid);
-            if (key === undefined || status === "in progress")
+            if (key === undefined)
                 continue;
+            if (status === "in progress") {
+                this.#running = true;
+                continue;
+            }
             this.#doubtful.delete(xid);
             if (status === "committed")
                 this.#keep([[key, 1]]);

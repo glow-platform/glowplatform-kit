@@ -1,6 +1,23 @@
 # Changelog
 
+**One package name.** 0.29.0 is the last version published to the private registry under the Kit's old name. Later
+versions are published as `@glowplatform/kit` only. Versions already in the private registry stay there, so an old
+lockfile still installs.
+
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
+
+## 0.29.1 (2026-12-28)
+
+A patch release: one fix, no schema change, and nothing for an App to change besides the version.
+
+**This version is published as `@glowplatform/kit` only.** 0.29.0 was the last under the old private name. An App
+that still installs the Kit by the old name gets no 0.29.1 there: change the name first.
+
+### Fixed
+
+- **A webhook saved just as an App stops is counted**. When the database connection dropped during a COMMIT and the App
+  closed while Postgres was still at it, close asked twice within a millisecond and gave up: the count was logged as missing and had to be
+  added by hand. Close now asks again until Postgres knows, within the two seconds it already had. No schema change.
 
 ## 0.29.0 (2026-12-28)
 
