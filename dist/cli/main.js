@@ -15,7 +15,7 @@ import { replayWebhook, replayWebhooks, BULK_REPLAY_LIMIT, BULK_REPLAY_MAX } fro
 import { formatStrayFiles, listStrayFiles } from "../gdpr/strays.js";
 import { formatSweep, sweepOrphanFiles, SWEEP_MIN_AGE_DEFAULT_MS, SWEEP_MIN_AGE_FLOOR_MS } from "../compat/file-sweep.js";
 import { Schema } from "../compat/schema.js";
-import { checkPermissionFiles } from "../compat/grant-filters.js";
+import { checkPermissionFiles, filterRemedy } from "../compat/grant-filters.js";
 import { appModulePath, loadAppModule, pickAdapter } from "../runtime/start.js";
 import { serve } from "../runtime/serve.js";
 import { buildCommand } from "./build.js";
@@ -165,15 +165,20 @@ export async function main(argv) {
         case "files":
             return filesCommand(argv.slice(1));
         case "check-portability": {
-            const warnings = await checkPermissionFiles(arg ?? ".");
-            for (const warning of warnings)
-                process.stderr.write(`WARNING: ${warning}\n`);
+            const filters = await checkPermissionFiles(arg ?? ".");
+            if (filters.unread)
+                process.stderr.write(`WARNING: ${filters.unread}\n`);
             const violations = await checkPortability(arg ?? ".");
-            if (violations.length) {
+            if (violations.length)
                 process.stderr.write(formatViolations(violations) + "\n");
-                return 1;
+            if (filters.problems.length) {
+                process.stderr.write(`check-portability: ${filters.problems.length} grant filter(s) the Kit cannot honour: this App would not start\n${filters.problems.map((p) => `  ${p.line}\n`).join("")}${filterRemedy(filters.problems)}\n`);
             }
-            process.stdout.write(`check-portability: ${arg ?? "."} ${warnings.length ? `passes portability rules; ${warnings.length} grant filter warning(s)` : "is clean"}\n`);
+            if (filters.unseen)
+                process.stderr.write(`check-portability: could not check the grant filters: ${filters.unseen}\n`);
+            if (violations.length || filters.problems.length || filters.unseen)
+                return 1;
+            process.stdout.write(`check-portability: ${arg ?? "."} ${filters.unread ? "passes the portability rules; its grant filters were not checked" : "is clean"}\n`);
             return 0;
         }
         case "check-reads": {

@@ -226,7 +226,7 @@ export declare const RULES: {
     readonly "filtered-grant": {
         readonly category: "unsupported";
         readonly title: "A filtered grant the Kit cannot honour";
-        readonly fix: "The Kit applies Shop scope to every filtered grant: rewrite the filter as Shop scope, or enforce it in the action.";
+        readonly fix: "The App does not start with it, on a model for `shopify-app-users` or on a global action for any role: rewrite the filter as Shop scope, or remove the grant and check it in a server route or action.";
     };
     readonly "namespaced-action": {
         readonly category: "unsupported";

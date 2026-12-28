@@ -1,5 +1,5 @@
 import { type TypeSnapshot } from "./snapshot.js";
-import type { GadgetModelFile, ModelIR, Warning } from "./types.js";
+import type { ColumnIR, GadgetModelFile, ModelIR, ScopeRule, Warning } from "./types.js";
 export interface ConvertOptions {
     /** Models left out entirely (default: Gadget's own sync bookkeeping, which the Kit replaces). */
     skipModels?: string[];
@@ -37,3 +37,14 @@ export declare function convertModels(files: GadgetModelFile[], options?: Conver
     models: ModelIR[];
     warnings: Warning[];
 };
+/** What a scoping rule is decided from: a model's belongsTo columns. assess has these before a port has the rest. */
+export interface ScopedModel {
+    name: string;
+    columns: ReadonlyArray<Pick<ColumnIR, "field" | "key" | "gadgetType" | "notNull"> & {
+        references?: {
+            model: string;
+        };
+    }>;
+}
+/** Every model gets exactly one scoping rule. */
+export declare function scopeRules<M extends ScopedModel>(models: readonly M[], warnings?: Warning[]): Map<M, ScopeRule>;

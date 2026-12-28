@@ -81,7 +81,8 @@ export interface Platform {
 /**
  * `host` is the adapter whose pool login the database takes: the CLI passes
  * the local adapter (the URL carries the whole login), as a composition root
- * may; core modules load no adapter themselves.
+ * may; core modules load no adapter themselves. `root` is the App's folder, which its grants' filter files are
+ * named from (default: the current folder).
  */
 export declare function openPlatform(opts: {
     url: string;
@@ -89,6 +90,7 @@ export declare function openPlatform(opts: {
     permissions?: GadgetPermissions | null;
     appId: string;
     host: HostAdapter;
+    root?: string;
 }): Promise<Platform>;
 export type PlatformAnswer = {
     ok: true;

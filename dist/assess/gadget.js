@@ -1,7 +1,11 @@
 import { posix } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { definitionOf, evaluateLiteral, parseGadgetSchema } from "../codegen/gadget.js";
+import { BUILTIN_FIELDS, DEFAULT_SKIP, scopeRules, SHOP_MODEL } from "../codegen/convert.js";
 import { FIELD_TYPES, isKnownFieldType } from "../codegen/field-types.js";
+import { filterRefusal, isUnportedSync, PERMISSIONS_FILES, shownFilter, shownName, UNPORTED_SYNC } from "../compat/grant-filters.js";
+import { SHOP_SESSION_ROLE } from "../compat/permissions.js";
+import { typenameOf } from "../compat/schema.js";
 import { gadgetTriggerToCron } from "../jobs/gadget.js";
 import { isReservedPath, parseRouteFile } from "../app/routes.js";
 import { stripComments } from "../portability/index.js";
@@ -46,7 +50,7 @@ export function readGadgetApp(tree, generatedBy) {
     const models = readModels(tree, out);
     const { actions, schedules } = readActions(tree, models, out);
     const routes = readRoutes(tree, out);
-    const roles = readPermissions(tree, out);
+    const roles = readPermissions(tree, models, out);
     const extensions = readExtensions(tree, out);
     const shopify = readShopify(tree, settings, actions, out);
     const admin = readAdmin(tree, pkg);
@@ -375,8 +379,23 @@ function readRoutes(tree, out) {
     }
     return routes.sort((a, b) => cmp(a.path, b.path) || cmp(a.methods.join(","), b.methods.join(",")));
 }
-const PERMISSIONS_FILES = ["accessControl/permissions.gadget.ts", "permissions.gadget.ts"];
-function readPermissions(tree, out) {
+function filterModels(models) {
+    const ported = models.filter((m) => !m.namespace.length && !DEFAULT_SKIP.includes(m.name));
+    const scoped = ported.map((m) => {
+        const link = (field, model) => ({ field, key: `${field}Id`, gadgetType: "belongsTo", notNull: false, references: { model } });
+        const own = Object.entries(m.definition?.fields ?? {}).flatMap(([field, def]) => {
+            const to = relationOf(def);
+            return to?.kind === "belongsTo" ? [link(field, to.target)] : [];
+        });
+        const resource = m.definition?.storageKey.replace(/^DataModel-Shopify-/, "") ?? "";
+        const shopify = m.definition?.shopify?.fields?.shop !== undefined || BUILTIN_FIELDS[resource]?.includes("shop");
+        return { name: m.name, columns: shopify ? [...own, link("shop", SHOP_MODEL)] : own };
+    });
+    const scopes = scopeRules(scoped);
+    return new Map(ported.map((m, i) => [m.name, m.definition ? { name: m.name, typename: typenameOf(m.name), scope: scopes.get(scoped[i]) } : null]));
+}
+function readPermissions(tree, models, out) {
+    const known = filterModels(models);
     const file = PERMISSIONS_FILES.find((f) => tree.has(f));
     if (!file)
         return [];
@@ -398,12 +417,17 @@ function readPermissions(tree, out) {
             let filter = null;
             if (grant !== true) {
                 const path = typeof grant.filter === "string" ? String(grant.filter) : "";
-                const filterFile = resolveFilter(tree, file, path);
-                const scope = !filterFile ? "missing" : gellyScope(tree.read(filterFile) ?? "", model);
-                filter = { file: filterFile ?? path, scope };
-                if (scope !== "shop") {
+                const filterFile = resolveFilter(tree, path);
+                const on = model === null ? null : isUnportedSync(model, action) ? UNPORTED_SYNC : (known.get(model) ?? undefined);
+                const source = filterFile ? (tree.read(filterFile) ?? "") : null;
+                const scope = source === null ? "missing" : gellyScope(source, model, on);
+                const shown = shownFilter(path);
+                const why = source !== null && on !== undefined ? filterRefusal(source, on)?.reason : undefined;
+                filter = { file: filterFile ?? (path ? shown : ""), scope };
+                const served = model === null || (name === SHOP_SESSION_ROLE && (Boolean(on) || !DEFAULT_SKIP.includes(model)));
+                if (scope !== "shop" && served) {
                     const line = lineAt(text, from === -1 ? 0 : from);
-                    out.push(finding("filtered-grant", `role \`${name}\`: ${access} ${model ? `\`${model}\`${action ? `.${action}` : ""}` : `\`${action}\``}, filter ${path ? `\`${path}\`` : "(none named)"} (${scope === "missing" ? "the file is not in the tree" : scope === "customer" ? "limits rows to the signed-in customer" : "a filter that is not Shop scope"})`, [{ file, line }, ...(filterFile ? [{ file: filterFile, line: 1 }] : [])]));
+                    out.push(finding("filtered-grant", `role \`${shownName(name)}\`: ${access} ${model ? `\`${model}\`${action ? `.${shownName(action)}` : ""}` : `\`${shownName(action)}\``}, filter ${path ? `\`${shown}\`` : "(none named)"} (${scope === "missing" ? "the file is not in the tree: paths start at the App's folder" : scope === "customer" ? "limits rows to the signed-in customer" : `a filter that is not Shop scope${why ? `: ${why}` : ""}`})`, [{ file, line }, ...(filterFile ? [{ file: filterFile, line: 1 }] : [])]));
                 }
             }
             grants.push({ access, model, action, filter });
@@ -429,35 +453,19 @@ function readPermissions(tree, out) {
     }
     return roles.sort((a, b) => cmp(a.name, b.name));
 }
-function resolveFilter(tree, permissionsFile, path) {
-    if (!path)
-        return null;
-    const clean = path.replace(/^\.?\//, "");
-    if (tree.has(clean))
-        return clean;
-    const dir = permissionsFile.includes("/") ? permissionsFile.slice(0, permissionsFile.lastIndexOf("/") + 1) : "";
-    if (tree.has(dir + clean))
-        return dir + clean;
-    return null;
+function resolveFilter(tree, path) {
+    const file = posix.normalize(path || ".");
+    return tree.has(file) ? file : null;
 }
-export function gellyScope(source, model) {
-    const body = source.replace(/#[^\n]*/g, "").replace(/\/\/[^\n]*/g, "");
-    const wheres = [...body.matchAll(/\bwhere\s+([^\]\n]+)/g)].map((m) => m[1].trim());
-    if (wheres.length !== 1)
-        return "other";
-    const w = wheres[0];
-    const shop = /^(\w+)\s*==\s*\$session\.shopId$/.exec(w);
-    if (shop) {
-        const field = shop[1];
-        if (/^(shop|shopId|shopifyShop|shopifyShopId)$/.test(field) || /ShopId$/.test(field))
-            return "shop";
-        if (field === "id" && model === "shopifyShop")
-            return "shop";
-        return "other";
-    }
-    if (/^\w+\s*==\s*\$session\.shopifyCustomerId$/.test(w))
-        return "customer";
-    return "other";
+export function gellyScope(source, model, on) {
+    const text = source.replace(/#[^\r\n]*/g, "");
+    const guess = (name) => {
+        const column = name === SHOP_MODEL ? "id" : (/\bwhere\s+(shopId|\w+ShopId)\b/.exec(text)?.[1] ?? "shopId");
+        return { name, typename: typenameOf(name), scope: { scope: "shop", field: "shop", column, nullable: false } };
+    };
+    if (!filterRefusal(source, model === null ? null : (on ?? guess(model))))
+        return "shop";
+    return /\bwhere\s+\w+\s*==\s*\$session\.shopifyCustomerId\s*\]/.test(text) ? "customer" : "other";
 }
 function readShopify(tree, settings, actions, out) {
     const configFiles = tree.files.filter((f) => /(^|\/)shopify\.app(\.[^/]+)?\.toml$/.test(f));

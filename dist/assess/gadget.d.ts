@@ -1,3 +1,4 @@
+import { type FilterModel } from "../compat/grant-filters.js";
 import { type Finding } from "./findings.js";
 import { type Inventory } from "./inventory.js";
 import { type Tree } from "./tree.js";
@@ -18,10 +19,10 @@ export interface GadgetRead {
 export declare function isGadgetApp(tree: Tree): boolean;
 export declare function readGadgetApp(tree: Tree, generatedBy: string): GadgetRead;
 /**
- * What a Gelly filter limits rows to. Shop scope is the one form the Kit honours (it applies the
- * manifest's Shop scope to every filtered grant): a single `where <field> == $session.shopId`, where
- * the field is the model's Shop link (`shopId`, `shop`, `shopifyShopId`, …) or `id` on the Shop model.
+ * What a Gelly filter limits rows to. Shop scope is what the App's start accepts, read by the same code
+ * (`filterRefusal`): `on` is the model as the port will know it, null for a global action. Without it (a schema that
+ * could not be read), the exact form with any Shop column passes, and the start decides.
  */
-export declare function gellyScope(source: string, model: string | null): "shop" | "customer" | "other";
+export declare function gellyScope(source: string, model: string | null, on?: FilterModel | null): "shop" | "customer" | "other";
 /** Topics whose deliveries carry protected customer data, and Shopify models that copy it. */
 export declare function protectedData(inv: Inventory): string[];

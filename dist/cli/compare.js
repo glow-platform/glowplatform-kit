@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { localAdapter } from "../adapters/local/index.js";
+import { filterRoot, refuseUnsupportedFilters } from "../compat/grant-filters.js";
+import { Schema } from "../compat/schema.js";
 import { compareCasesCommand } from "./compare-cases.js";
 import { CasesError, checkCasesFile, readCallOf, RECORD_OF_SHOP } from "../compare/cases.js";
 import { assertReadOnlyLogin, LoginRefused, loginFromGlow, loginFromUrl, openPlatform, platformRead, rpcRequestOf } from "../compare/platform.js";
@@ -175,6 +177,18 @@ async function compare(argv) {
         permissions = await loadExport(permissionsPath, ["permissions"], "Gadget permissions");
     if (permissionsPath && !permissions?.roles)
         throw new Stop(2, `${permissionsPath} exports no Gadget permissions`);
+    let root = process.cwd();
+    if (permissions) {
+        const grantsDir = path.dirname(path.resolve(permissionsPath));
+        const grantModels = [...new Schema(manifest).models.values()];
+        const own = path.basename(grantsDir) === "accessControl" ? path.dirname(grantsDir) : grantsDir;
+        root = await filterRoot(permissions, grantModels, [own, root]);
+        if (root !== own)
+            process.stderr.write(`compare: ${own} holds none of the grant filters that --permissions names: they are read from the current folder, ${root}\n`);
+        await refuseUnsupportedFilters(permissions, grantModels, root).catch((error) => {
+            throw new Stop(2, `--permissions: ${error.message}`);
+        });
+    }
     const kitApp = flags.get("--kit-app") ?? app;
     const reportPath = flags.get("--report") ? path.resolve(flags.get("--report")) : undefined;
     if (timing) {
@@ -288,7 +302,7 @@ async function compare(argv) {
             if (left < 10 * 60_000)
                 process.stderr.write(`compare: WARNING: the Platform login has ${Math.max(0, Math.round(left / 60_000))} minutes left; compare stops cleanly 2 minutes before it ends\n`);
         }
-        platform = await openPlatform({ url: login.url, manifest, permissions, appId: kitApp, host: localAdapter });
+        platform = await openPlatform({ url: login.url, manifest, permissions, appId: kitApp, host: localAdapter, root });
         let listFields;
         try {
             listFields = await source.listFields();

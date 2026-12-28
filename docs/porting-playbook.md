@@ -78,7 +78,7 @@ npm ci                                           # the lockfile installs with no
 npm run typecheck                                # the server code
 npm run typecheck:web                            # the admin, when it has its own tsconfig
 npm test                                         # the App's tests on the Kit harness (needs Postgres)
-npx glow-kit check-portability .                 # no import the Platform will refuse
+npx glow-kit check-portability .                 # no import the Platform will refuse, no grant filter the App would not start with
 npx glow-kit check-types api/models --app <gadget app> --types db/gadget-types.json   # 0 mismatches
 NODE_OPTIONS=--import=tsx npx glow-kit webhooks toml --env production --check app.ts
 NODE_OPTIONS=--import=tsx npx glow-kit webhooks toml --env dev --check app.ts          # when there is a dev config
@@ -655,9 +655,9 @@ package.json has no `test` script.
 **On Gadget.** CI often ran `ggt push` and `ggt deploy`. The port removed those
 workflows.
 
-**On the Kit.** The port writes `kit-ci.yml`: install, typecheck, the build,
-the config check and `npm test --if-present`, with Postgres as a service at
-`KIT_TEST_DATABASE_URL`. It passes on the port's own pull request,
+**On the Kit.** The port writes `kit-ci.yml`: install, typecheck, the build, `glow-kit check-portability`,
+the config check and `npm test --if-present`, with Postgres 18, from any of
+three image sources, at `KIT_TEST_DATABASE_URL`. It passes on the port's own pull request,
 before `provision`: a missing `package-lock.json` fails first with how to make
 one ([`port-lockfile`](#port-lockfile)), and the config check runs with
 `--if-delivered`, so an environment whose Pub/Sub topic `provision` has not made
@@ -667,6 +667,19 @@ with "gadget-server does not provide an export named 'RouteHandler'".
 
 **Fix.** Add the App's tests and a `test` script that runs them. A test that
 needs more than Postgres (another service) adds it to the job.
+
+**An App ported before Kit 0.29.0** has no `check-portability` in its
+`kit-ci.yml`. From 0.29.0 a grant filter the Kit cannot honour stops the App's
+start, and a release migrates the database before that start. Add this right
+after `- run: npm run build`, in the pull request that takes the new version:
+
+```yaml
+      - name: Portability rules and grant filters
+        run: npx glow-kit check-portability .
+```
+
+Not before the build: an App that starts from a compiled folder
+(`dist/app.js`) has its filter files looked for there, and fails without it.
 
 CI holds no secrets: tests never reach Shopify, Gadget or a mail service. If
 branch protection named Gadget's old job as the required check, a person
@@ -1334,14 +1347,35 @@ the move.
 **On Gadget.** The filter limited which rows the role reached (for example,
 only the caller's own rows within the Shop).
 
-**On the Kit.** Every filtered grant is applied as Shop scope: the caller
-reaches every row of their Shop.
+**On the Kit.** The Kit does not evaluate Gelly. With a filter it cannot
+honour the App does not start, and `glow-kit check-portability` names the role,
+the model, the action and the file. That goes for the grants the Kit serves: the
+merchant's role (`shopify-app-users`) on models, and every role on global actions.
+A storefront role's grant on a model is no finding and gives nobody any access: the
+Kit serves the storefront global actions only, so serve what it needs from one
+(see [`app-proxy-source`](#app-proxy-source)).
 
-**Fix.** If Shop scope is what the filter meant, nothing. If it was narrower,
-enforce it in the action:
+**Fix.** The one filter the Kit knows is the model's Shop and nothing else, with
+the Shop column that `db/manifest.ts` gives the model:
+
+```
+filter ($session: Session) on Widget [where shopId == $session.shopId]
+```
+
+For any other, look at what it was meant to allow:
+
+| The filter means | Do this |
+|---|---|
+| "This Shop's rows", written another way | Write it in that form. On a model whose scope is `via` there is no such column: grant `true`, and the Kit still keeps every call to the caller's Shop. |
+| Fewer rows than the Shop's (one customer's, only active ones) | Remove the grant. Serve those rows from your own route or global action, and check there who may have them. Never answer this with `true`. |
+| The file is missing or misnamed | Restore it, or correct the path. Paths start at the App's folder: `root` in `defineApp`, or without it the folder the App is started from. A compiled App whose `root` is its output folder needs its `.gelly` files copied there; `check-portability`, run after the build, looks there too. |
+| Anything, on a global action | Check it inside the action first, then grant `true`. |
+| Anything, on a model whose scope is `global` | Give the model a Shop scope in the port, or remove the grant. |
+
+A check in your own route or global action:
 
 ```ts
-// in the action's run
+// in the route or the global action
 if (record.ownerId !== session.userId) throw new Error("not found"); // say nothing about rows the caller may not see
 ```
 

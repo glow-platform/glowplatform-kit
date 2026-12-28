@@ -2,6 +2,77 @@
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
+## 0.29.0 (2026-12-28)
+
+A minor release, because a start can now be refused. No schema change.
+
+**This version can stop an App from starting:** one with a grant filter the Kit cannot honour. To know beforehand, take
+the new version on a branch, build it, and run `npx glow-kit check-portability .`. One case it cannot see, and one it
+sees only after the build; both are about where the filter files are, and are described below.
+
+### Breaking: a grant filter the Kit cannot honour stops the App's start
+
+Until now the Kit only warned about such a filter, and 0.19.0 announced this change. **Know this before your App takes it.**
+
+| Where | What happens now | When |
+|---|---|---|
+| The App's start | refused before it listens, with every such grant named | a grant the Kit serves has a Gelly filter that is not exactly the model's Shop, or whose file is missing |
+| `glow-kit check-portability` | exits 1 with the same names, where it printed a `WARNING` and exited 0 | the same filters |
+| `glow-kit assess` | names the same filters as `filtered-grant`, read by the same code | before the port, on the Gadget App |
+
+**Which grants count.** The model grants of the merchant's role, `shopify-app-users`, and the global actions of every role.
+The Kit serves a storefront caller global actions only, so a filter on a model grant of `shopify-storefront-customers` or
+`unauthenticated` (a customer's own orders, say) gives nobody any access: such an App starts as before.
+
+`shopifySync.run` and `.abort` count although that model is not ported, because the Kit serves them: Gadget's usual
+filter there, `on ShopifySync [where shopId == $session.shopId]`, is fine.
+
+**Check first.** Take the new version on a branch, build it, and run `npx glow-kit check-portability .`. An App with no filters, or only
+`filter ($session: Session) on <Model> [where <its Shop column> == $session.shopId]`, has nothing to do. If the command prints a
+`WARNING` that grant filters are not checked (it found no permissions file, or could not read it or the manifest), start the
+App once instead.
+
+**Repair an App.** Each line names the role, the model and action, the filter file and the reason.
+
+- It only means "this Shop's rows": write it in the exact form above. On a model with no Shop column of its own (its
+  scope is `via`), grant `true` instead: the Kit still keeps every call to the caller's Shop.
+- It allows fewer rows than the Shop's: remove the grant, serve those rows from your own route or global action, and check there
+  who may have them. Do not replace it with `true`.
+- It is on a global action: check who may run it inside the action, then grant `true`.
+- It is on a model every Shop shares (its scope is `global`): give the model a Shop scope, or remove the grant.
+- The file cannot be read: restore it or correct its path, which starts at the App's folder.
+
+`filtered-grant` in the package's `docs/porting-playbook.md` has a table of these.
+
+**Where the filter files are looked for.** In `root`, as you give it to `defineApp`; without it, in the folder the App is
+started from. Two Apps with correct filters are therefore refused until they are changed: one without `root` that is
+started from another folder, and a compiled one (`dist/app.js` with `root: import.meta.dirname`), because `tsc` does not
+copy `.gelly` files. Set `root` to the App's folder, or copy the files. `check-portability` finds the second case when it
+runs after the build, and exits 1 when it could not look. It cannot see the first.
+
+**An App that is already live keeps running.** Only its next release, the one that brings this version, is refused. On the
+Platform its new revision never becomes ready and gets no traffic. That release's database migration has run by then, so
+keep `check-portability` in the App's CI, which stops it before anything is migrated. An App that `glow-kit port` made
+before 0.29.0 does not have it there: add this to `.github/workflows/kit-ci.yml`, right after `- run: npm run build`
+(before the build, a compiled App has no output folder to look in, and always fails):
+
+```yaml
+      - name: Portability rules and grant filters
+        run: npx glow-kit check-portability .
+```
+
+**Also check these.** `glow-kit compare --permissions` stops with exit 2 on the same filters. It looks for them in the
+folder of the App that the permissions file belongs to, and when none is there, in the current folder, and says so. A test that starts your App from
+another folder than its own no longer finds the filter files, and is refused: give it the App's folder as `root`.
+
+### Other changes
+
+- **The CI file that `glow-kit port` writes runs `check-portability`**, right after the build. Before, such an
+  App's tests were green, its release migrated the database, and only then did the start refuse the grant filter.
+- **The CI file that `glow-kit port` writes can get its test database from any of three sources**. It had one
+  address for Postgres, so the tests could not run when that site refused the download. An App ported before keeps its
+  file: copy the "Start Postgres 18" step over its `services:` block if you want the same.
+
 ## 0.28.0 (2026-12-27)
 
 A minor release, because a deletion request can now end `halted` where it read as `done`, and a start can be refused.

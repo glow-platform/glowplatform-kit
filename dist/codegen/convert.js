@@ -33,7 +33,9 @@ export function convertModels(files, options = {}) {
     const skipped = new Set(files.filter((f) => skip.has(f.model)).map((f) => f.model));
     const models = kept.map((f) => convertModel(f, names, skipped, options, warnings));
     resolveInverseRelations(models, warnings);
-    assignScopes(models, warnings);
+    const scopes = scopeRules(models, warnings);
+    for (const m of models)
+        m.scope = scopes.get(m);
     for (const c of models.find((m) => m.name === SHOP_MODEL)?.columns ?? []) {
         if (c.references?.foreignKey && c.references.model !== SHOP_MODEL) {
             c.references.foreignKey = false;
@@ -326,7 +328,7 @@ function resolveInverseRelations(models, warnings) {
         });
     }
 }
-function assignScopes(models, warnings) {
+export function scopeRules(models, warnings = []) {
     const byName = new Map(models.map((m) => [m.name, m]));
     const direct = new Map();
     for (const m of models) {
@@ -366,6 +368,5 @@ function assignScopes(models, warnings) {
         }
         return { scope: "global", reason: "no belongsTo path to the Shop: not tenant data" };
     };
-    for (const m of models)
-        m.scope = resolve(m, new Set());
+    return new Map(models.map((m) => [m, resolve(m, new Set())]));
 }

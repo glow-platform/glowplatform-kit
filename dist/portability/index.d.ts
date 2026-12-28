@@ -23,6 +23,8 @@ export declare function isForbiddenDbEnv(name: string): boolean;
 /** Blank out comments, keeping strings and line breaks (so offsets map to lines). */
 export declare function stripComments(src: string): string;
 export declare function checkSource(file: string, source: string): Violation[];
+/** Every source file under `dir`, without installed packages and build output. */
+export declare function listSources(dir: string, out?: string[]): Promise<string[]>;
 /** Check every source file under `dir`, plus the dependencies in its package.json. */
 export declare function checkPortability(dir: string): Promise<Violation[]>;
 export declare function formatViolations(violations: Violation[]): string;

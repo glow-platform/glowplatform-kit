@@ -86,22 +86,42 @@ export function kitCiWorkflow(dev) {
     const base = ciWorkflow(true, kitRef(PUBLIC_KIT_PACKAGE)).replace(/^name: CI\n/, "name: Kit CI\n");
     const job = base
         .replace("    timeout-minutes: 10\n    steps:\n", `    timeout-minutes: 20
-    services:
-      postgres:
-        # The official image, from its mirror on Amazon ECR Public: Docker Hub refused the hosted runners with 429.
-        image: public.ecr.aws/docker/library/postgres:18
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5418:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
     env:
       KIT_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5418/postgres
     steps:
+      # A \`services:\` container has one address and cannot fall back, and a public registry can refuse a hosted runner
+      # for downloads that other people made from the same address. The tag, not a digest, so the App gets Postgres
+      # 18's updates without anyone editing this file.
+      - name: Start Postgres 18
+        run: |
+          set -euo pipefail
+          image=""
+          refusals=""
+          for source in mirror.gcr.io/library/postgres public.ecr.aws/docker/library/postgres docker.io/library/postgres; do
+            if out=$(timeout 120 docker pull --quiet "$source:18" 2>&1); then
+              image="$source:18"
+              break
+            fi
+            why=$(tail -n 1 <<<"$out")
+            echo "::warning::$source did not give the Postgres image: \${why:-no answer in 120 seconds}"
+            refusals="$refusals $source: \${why:-no answer in 120 seconds}."
+          done
+          if [ -z "$image" ]; then
+            echo "::error::No test ran: all three sources refused the Postgres image. The code is not the cause; run the job again.$refusals"
+            exit 1
+          fi
+          docker run --detach --pull never --name postgres --env POSTGRES_HOST_AUTH_METHOD=trust --publish 127.0.0.1:5418:5432 "$image"
+          # Over TCP: the image's setup server answers on the socket only, and stops again before the real one starts.
+          for _ in {1..60}; do
+            if docker exec postgres pg_isready --host 127.0.0.1 --username postgres; then
+              echo "Postgres 18 is ready, from $image"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs postgres
+          echo "::error::Postgres started but was not ready in 60 seconds. Its log is above."
+          exit 1
 `)
         .replace("      - run: npm ci\n", `      # A repository without a Yarn lock can still be missing npm's lockfile.
       - name: package-lock.json is committed
@@ -117,7 +137,12 @@ export function kitCiWorkflow(dev) {
     const check = (env) => `NODE_OPTIONS=--import=tsx npx glow-kit webhooks toml --env ${env} --check --if-delivered app.ts`;
     return `# The App's CI on the Glow Kit: written by \`glow-kit port\` from the Kit's App template. It replaces
 # Gadget's workflows, which ran \`ggt\` against Gadget. Tests only: the Platform's release deploys.
-${job}      # The committed Shopify configs carry the webhook subscriptions app.ts declares. Until app.ts names an
+${job}      # A grant filter the Kit cannot honour stops the App's start, and a release migrates the database before that
+      # start. So it fails here first, with the role, the model and the file named. It comes after the build, because a
+      # compiled App's filter files are looked for in its output folder.
+      - name: Portability rules and grant filters
+        run: npx glow-kit check-portability .
+      # The committed Shopify configs carry the webhook subscriptions app.ts declares. Until app.ts names an
       # environment's Pub/Sub topic (the Platform makes it at provision), that environment's check is skipped.
       - name: Shopify webhook config matches app.ts
         run: |

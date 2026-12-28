@@ -165,7 +165,7 @@ export async function openPlatform(opts) {
         const r = await db.query(`select current_setting('transaction_read_only') as ro`);
         if (r.rows[0]?.ro !== "on")
             throw new LoginRefused("the Platform pool is not read-only");
-        const compat = await createCompat({ manifest: opts.manifest, actionsDir: null, ...(opts.permissions ? { permissions: opts.permissions } : {}), shopConcurrency: false }, { root: process.cwd(), env: { DB_POOL_MAX: env.DB_POOL_MAX }, db, logger });
+        const compat = await createCompat({ manifest: opts.manifest, actionsDir: null, ...(opts.permissions ? { permissions: opts.permissions } : {}), shopConcurrency: false }, { root: opts.root ?? process.cwd(), env: { DB_POOL_MAX: env.DB_POOL_MAX }, db, logger });
         return { db, compat, manifest: opts.manifest, permissions: opts.permissions ?? null, close: () => db.end() };
     }
     catch (error) {

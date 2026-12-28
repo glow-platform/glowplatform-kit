@@ -139,7 +139,7 @@ export function checkSource(file, source) {
     }
     return out.sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule));
 }
-async function listSources(dir, out = []) {
+export async function listSources(dir, out = []) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
         if (entry.isDirectory()) {
             if (!SKIP_DIRS.has(entry.name))
