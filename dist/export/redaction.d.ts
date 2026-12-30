@@ -111,13 +111,20 @@ export declare function redactedShopIds(tx: Tx, root: ShopRoot, shopIds: string[
  * The Kit keeps a late request with the Shop's ids only, so one applied by
  * `glow-kit gdpr redeliver` is known by its delivery id, gadget-gdpr-<id>.
  *
+ * A shop/redact of a Shop that has reinstalled since can never be applied: the
+ * Kit refuses to purge an installed Shop. It is settled without that when the
+ * Kit never held what it asked to delete: the Shop reads installed here, Gadget
+ * received the request over an hour before this App's first pass began, and the
+ * Kit has recorded no uninstall of the Shop (it would have held it before the
+ * import). When any of these is not known, it stays reported.
+ *
  * Fails closed by design (glow-platform#137 G): a Gadget customers/redact
  * with no customer id, and no email the export can match against a Kit
  * request's hash (none in Gadget's copy, none in the Kit's, or a hash under a
  * secret the run was not given), cannot be tied to a Kit request, so it stays
  * reported until a `done` shop/redact covers its Shop.
  */
-export declare function unappliedGadgetRedactions(db: Tx, manifest: ExportManifest, hashKeys: readonly CustomerHashKey[]): Promise<UnappliedRedaction[]>;
+export declare function unappliedGadgetRedactions(db: Tx, manifest: ExportManifest, hashKeys: readonly CustomerHashKey[], app?: string): Promise<UnappliedRedaction[]>;
 /**
  * Shops that are installed in the source and have a done shop/redact here (glow-kit#467): none of their data comes
  * over. Asked once, after the last model, from the source's own Shop rows, so a resumed run tells the same as an

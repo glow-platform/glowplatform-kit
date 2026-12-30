@@ -84,6 +84,15 @@ do $$ begin
     alter table kit.export_row add column digest_columns text[];
   end if;
 end $$;
+-- When the App's first pass began: started_at is reset by each pass. Known for a model still on pass 1; one already on a
+-- later pass keeps null, which reads as unknown.
+do $$ begin
+  if not exists (select 1 from pg_attribute where attrelid = 'kit.export_progress'::regclass and attname = 'first_started_at' and not attisdropped) then
+    alter table kit.export_progress add column first_started_at timestamptz;
+    update kit.export_progress set first_started_at = started_at where pass = 1;
+    alter table kit.export_progress alter column first_started_at set default now();
+  end if;
+end $$;
 comment on table kit.export_row is 'glow-kit export: the pass that last saw each record in Gadget; digest, the md5 of the imported columns as the export last wrote or adopted them (null: never written); digest_columns, the columns that digest was taken over, in order (null: written before the Kit recorded them, read as the columns the model imports now); files, the md5 of the file pointer columns as the export last left them; redacted, the row matched a customers/redact request when last seen.';
 create table if not exists kit.export_conflict (
   app text not null,

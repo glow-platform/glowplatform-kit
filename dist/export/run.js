@@ -231,7 +231,7 @@ export async function runExport(opts) {
         report.redacted = report.models.reduce((n, m) => n + m.redacted, 0);
         report.notSeen = report.models.reduce((n, m) => n + (m.notSeen ?? 0), 0);
         report.filesUnscoped = report.models.reduce((n, m) => n + m.files.unscoped, 0);
-        report.unappliedRedactions = await unappliedGadgetRedactions(db, manifest, opts.customerHashKeys ?? []);
+        report.unappliedRedactions = await unappliedGadgetRedactions(db, manifest, opts.customerHashKeys ?? [], app);
         report.complete = report.models.every((m) => m.done && m.files.failed === 0 && m.files.open === 0);
         return report;
     });

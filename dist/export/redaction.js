@@ -2,6 +2,7 @@ import { storedCustomerHashes, hashCustomerValue } from "../gdpr/customer-hash.j
 import { customerOf, SHOP_REQUEST_LOCK } from "../gdpr/redact.js";
 import { readInstallState } from "../gdpr/state.js";
 import { columnValue, ExportPlanError, planModel, quoteIdent as q } from "./rows.js";
+const GADGET_PURGE_MARGIN_MS = 60 * 60_000;
 export async function shopRootOf(db, manifest) {
     const rootName = Object.keys(manifest.models).find((m) => manifest.models[m].scope.scope === "root");
     if (!rootName)
@@ -301,7 +302,7 @@ export async function redactedShopIds(tx, root, shopIds) {
     const red = await shopRequests(tx, shops.rows, new Set(shopIds), new Set(shops.rows.map((s) => s.domain).filter((d) => d !== null)));
     return new Set(shopIds.filter((s) => red.ids.has(s)));
 }
-export async function unappliedGadgetRedactions(db, manifest, hashKeys) {
+export async function unappliedGadgetRedactions(db, manifest, hashKeys, app) {
     const m = manifest.models.shopifyGdprRequest;
     if (!m || !m.columns.topic || !m.columns.payload)
         return [];
@@ -350,6 +351,16 @@ export async function unappliedGadgetRedactions(db, manifest, hashKeys) {
         const shops = await db.query(`select ${q(root.state)}::text as state from ${q(root.table)} where ${q(root.id)}::text = any($1::text[])${root.domain ? ` or lower(${q(root.domain)}) = any($2::text[])` : ""}`, root.domain ? [ids, domains] : [ids]);
         return shops.rows.some((s) => shopInstalled(s.state));
     };
+    const firstPassMs = app === undefined ? null : await firstPassStart(db, app);
+    const neverHeld = async (atMs, shopId, shopDomain) => {
+        if (atMs === null || firstPassMs === null || Number(atMs) > firstPassMs - GADGET_PURGE_MARGIN_MS)
+            return false;
+        if (!present.rows[0]?.stamps || !root?.state || !root.domain)
+            return false;
+        const shops = await db.query(`select s.${q(root.state)}::text as state, exists (select 1 from kit.shop_uninstall_stamps u where lower(u.shop_domain) = lower(s.${q(root.domain)})) as stamped
+         from ${q(root.table)} s where s.${q(root.id)}::text = $1 or lower(s.${q(root.domain)}) = $2`, [shopId, shopDomain]);
+        return shops.rows.length === 1 && shopInstalled(shops.rows[0].state) && !shops.rows[0].stamped;
+    };
     const out = [];
     for (const g of gadget.rows) {
         const payload = asObject(g.payload);
@@ -360,6 +371,8 @@ export async function unappliedGadgetRedactions(db, manifest, hashKeys) {
         let applied = purges.some((k) => g.at_ms !== null && Number(g.at_ms) <= Number(k.done_ms));
         if (!applied && purges.length && g.topic === "customers/redact")
             applied = !(await backSince(purges));
+        if (!applied && g.topic === "shop/redact")
+            applied = await neverHeld(g.at_ms, shopId, shopDomain);
         if (!applied && g.topic === "customers/redact") {
             const who = customerOf(payload, "orders_to_redact");
             applied = kit.some((k) => {
@@ -382,6 +395,11 @@ export async function unappliedGadgetRedactions(db, manifest, hashKeys) {
             out.push({ id: g.id, topic: g.topic, shopId, shopDomain });
     }
     return out;
+}
+async function firstPassStart(db, app) {
+    const r = await db.query(`select case when bool_and(first_started_at is not null) then extract(epoch from min(first_started_at))::float8 * 1000 end as ms from kit.export_progress where app = $1`, [app]);
+    const ms = r.rows[0]?.ms ?? null;
+    return ms === null ? null : Number(ms);
 }
 export async function redactedInstalledShops(db, source, manifest, root, pageSize) {
     const name = Object.keys(manifest.models).find((m) => manifest.models[m].scope.scope === "root");

@@ -6,6 +6,19 @@ lockfile still installs.
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
+## 0.29.2 (2026-12-30)
+
+A patch release: only `glow-kit export` changes, and nothing an App reads or writes. The one schema change is a column on
+the export's own ledger, `kit.export_progress.first_started_at`, which the next export adds by itself.
+
+### Fixed
+
+- **A Shop that reinstalled no longer holds the export at exit 6 for good**. Gadget may have handled a `shop/redact` for a
+  Shop that has since installed the App again. The Kit refuses to purge an installed Shop, so that request could never be applied, and the
+  export listed it on every run. It is now settled when the Kit never held what it deleted: the Shop reads installed, Gadget
+  received the request more than an hour before the App's first export pass began, and the Kit has recorded no uninstall of the Shop.
+  Anything not known stays listed. A ledger already past its first pass has no recorded start, so it lists what it did before.
+
 ## 0.29.1 (2026-12-28)
 
 A patch release: one fix, no schema change, and nothing for an App to change besides the version.
