@@ -52,7 +52,7 @@ export function readGadgetApp(tree, generatedBy) {
     const routes = readRoutes(tree, out);
     const roles = readPermissions(tree, models, out);
     const extensions = readExtensions(tree, out);
-    const shopify = readShopify(tree, settings, actions, out);
+    const shopify = readShopify(tree, settings, actions, extensions, out);
     const admin = readAdmin(tree, pkg);
     const env = scanCode(tree, actions, out);
     checkPackages(tree, out);
@@ -467,7 +467,42 @@ export function gellyScope(source, model, on) {
         return "shop";
     return /\bwhere\s+\w+\s*==\s*\$session\.shopifyCustomerId\s*\]/.test(text) ? "customer" : "other";
 }
-function readShopify(tree, settings, actions, out) {
+const STOREFRONT_SCOPES = ["write_themes", "write_script_tags", "write_open_pixels"];
+function networkAccessGap(config) {
+    const declared = config?.network_access;
+    const hosts = unique(hostLines(JSON.stringify(declared ?? {})).map((h) => h.host));
+    if (hosts.length)
+        return { kind: "source-host", hosts };
+    return Array.isArray(declared?.allowed_sources) ? null : { kind: "undeclared" };
+}
+export function declaresNetworkAccess(text) {
+    try {
+        return networkAccessGap(parseToml(text)) === null;
+    }
+    catch {
+        return false;
+    }
+}
+function checkNetworkAccess(tree, configs, hasConfig, extensions, out) {
+    const theme = extensions.find((e) => e.surface === "theme");
+    if (!hasConfig && theme)
+        out.push(finding("network-access", "The App uses a theme app extension, and there is no Shopify app config to declare `[network_access] allowed_sources` in", [theme.at]));
+    for (const [file, config] of configs) {
+        const gap = networkAccessGap(config);
+        if (!gap)
+            continue;
+        const text = tree.read(file) ?? "";
+        const scopes = [...splitScopes(config.access_scopes?.scopes), ...splitScopes(config.access_scopes?.optional_scopes)];
+        const uses = [...(theme ? ["a theme app extension"] : []), ...(config.app_proxy ? ["an app proxy"] : []), ...STOREFRONT_SCOPES.filter((s) => scopes.includes(s)).map((s) => `the \`${s}\` scope`)];
+        const table = ["[network_access]", "[app_proxy]", "[access_scopes]"].find((t) => text.includes(t) && (t !== "[access_scopes]" || STOREFRONT_SCOPES.some((s) => scopes.includes(s))));
+        const at = { file, line: table ? lineOfText(text, table) : 1 };
+        if (gap.kind === "source-host")
+            out.push(finding("network-access", `\`[network_access]\` in \`${file}\` names the Source's host (${gap.hosts.join(", ")})`, [at]));
+        else if (uses.length)
+            out.push(finding("network-access", `The App uses ${uses.join(", ")}, and \`${file}\` has no \`[network_access] allowed_sources\``, [at]));
+    }
+}
+function readShopify(tree, settings, actions, extensions, out) {
     const configFiles = tree.files.filter((f) => /(^|\/)shopify\.app(\.[^/]+)?\.toml$/.test(f));
     const rootConfigs = configFiles.filter((f) => !f.includes("/"));
     const others = new Map();
@@ -481,8 +516,6 @@ function readShopify(tree, settings, actions, out) {
     for (const [dir, f] of [...others].sort())
         out.push(finding("second-shopify-app", `\`${dir}/\``, [{ file: f, line: 1 }]));
     const shopifySettings = settings?.plugins?.connections?.shopify;
-    if (!rootConfigs.length && !shopifySettings)
-        return null;
     const parsed = new Map();
     for (const f of rootConfigs) {
         const text = tree.read(f) ?? "";
@@ -496,6 +529,9 @@ function readShopify(tree, settings, actions, out) {
         if (hosts.length)
             out.push(finding("config-host", unique(hosts.map((h) => h.host)).join(", "), hosts.map((h) => ({ file: f, line: h.line }))));
     }
+    checkNetworkAccess(tree, parsed, rootConfigs.length > 0, extensions, out);
+    if (!rootConfigs.length && !shopifySettings)
+        return null;
     const primaryFile = parsed.has("shopify.app.toml") ? "shopify.app.toml" : [...parsed.keys()][0];
     const primary = primaryFile ? parsed.get(primaryFile) : undefined;
     const primaryText = primaryFile ? tree.read(primaryFile) ?? "" : "";

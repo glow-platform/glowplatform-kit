@@ -6,6 +6,23 @@ lockfile still installs.
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
+## 0.29.4 (2026-12-30)
+
+This patch changes migration reports and the porting checklist. It leaves App reads, writes and command exit codes unchanged.
+No schema change.
+
+### Added
+
+- **The export report shows how many rows Gadget deleted between exports**. Each finished model splits
+  `notSeen` into `gadget_deleted`, `kit_created` and `orphaned` counts in `notSeenByReason`. Until the model finishes, the field
+  is `null`. The export keeps the rows and continues. The ids stay in the private file when requested.
+
+- **`glow-kit assess` and `glow-kit port` name a storefront App that has not declared its network access**. Since
+  December 8, 2026 Shopify refuses the config deploy of an App with a theme app extension, an app proxy, or the `write_themes`,
+  `write_script_tags` or `write_open_pixels` scope and no `[network_access] allowed_sources`, and a cutover is such a deploy. The new finding
+  `network-access` names each config that lacks the list, or whose table still names the Gadget host. The port leaves it as a box in
+  `PORTING.md` and never writes the list, because an empty one states that nothing external is used. No schema change.
+
 ## 0.29.3 (2026-12-30)
 
 A patch release: only `glow-kit compare` changes, and nothing an App reads or writes. No schema change.

@@ -264,6 +264,7 @@ async function exportModel(opts, plan, pass, run, countRows) {
         takenFromSource: [],
         redacted: 0,
         notSeen: null,
+        notSeenByReason: null,
         orphans: 0,
         files: emptyTally(),
         requests: 0,
@@ -455,6 +456,9 @@ async function exportModel(opts, plan, pass, run, countRows) {
       where l.pass is distinct from $3
       order by t."id"`, [app, plan.model, pass]);
     report.notSeen = unseen.rows.length;
+    report.notSeenByReason = { gadget_deleted: 0, kit_created: 0, orphaned: 0 };
+    for (const row of unseen.rows)
+        report.notSeenByReason[row.reason]++;
     if (unseen.rows.length)
         await opts.onNotSeen?.(plan.model, unseen.rows.map((r) => ({ id: r.id, reason: r.reason })));
     const refused = await db.query(`select reason, count(*)::text as n from kit.export_conflict where app = $1 and model = $2 and pass = $3 group by reason`, [app, plan.model, pass]);

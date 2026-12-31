@@ -114,11 +114,13 @@ export interface ModelReport {
     redacted: number;
     /**
      * When the model finished its pass: the Kit's rows this pass did not see in
-     * Gadget (deleted there, or created by the Kit). Counted only, never
+     * Gadget (deleted there, created by the Kit or skipped as orphans). Counted only, never
      * deleted; their ids go to `onNotSeen`, never to a log. Null while the pass
      * is unfinished.
      */
     notSeen: number | null;
+    /** Counts only, with the same reasons as the private file. Null until the model finishes. */
+    notSeenByReason: Record<NotSeenRow["reason"], number> | null;
     /** Rows whose belongsTo parent is missing: refused (orphans: "fail") or recorded and skipped ("skip"). */
     orphans: number;
     files: FileTally;

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { assessRepository, AssessError } from "../assess/index.js";
+import { declaresNetworkAccess } from "../assess/gadget.js";
 import { readTree, SOURCE_FILE } from "../assess/tree.js";
 import { loadGadgetModels, portSchemaFromInventory, PortSchemaError, PORT_SCHEMA_CONFIG, readPortSchemaConfig } from "../codegen/index.js";
 import { PUBLIC_KIT_PACKAGE } from "../kit-package.js";
@@ -247,6 +248,11 @@ export function portRepository(root, options = {}, seam = {}) {
         if (f.code === "extension-lockfile" && at.file.endsWith("/yarn.lock")) {
             const npm = at.file.replace(/yarn\.lock$/, "package-lock.json");
             if (plan.has(npm) || (!tree.has(at.file) && tree.has(npm)))
+                resolved.add(i);
+        }
+        if (f.code === "network-access") {
+            const text = current(at.file.endsWith("/shopify.extension.toml") ? "shopify.app.toml" : at.file);
+            if (text !== null && declaresNetworkAccess(text))
                 resolved.add(i);
         }
         if (f.code === "symlink" && ((plan.has(at.file) && plan.get(at.file).kind !== "rewrite") || !isLink(at.file)))

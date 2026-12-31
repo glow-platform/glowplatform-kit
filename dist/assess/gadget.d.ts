@@ -24,5 +24,7 @@ export declare function readGadgetApp(tree: Tree, generatedBy: string): GadgetRe
  * could not be read), the exact form with any Shop column passes, and the start decides.
  */
 export declare function gellyScope(source: string, model: string | null, on?: FilterModel | null): "shop" | "customer" | "other";
+/** Whether a Shopify config's text declares its storefront network access, and not with the Source's host. */
+export declare function declaresNetworkAccess(text: string): boolean;
 /** Topics whose deliveries carry protected customer data, and Shopify models that copy it. */
 export declare function protectedData(inv: Inventory): string[];

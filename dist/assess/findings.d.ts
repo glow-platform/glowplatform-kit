@@ -103,6 +103,12 @@ export declare const RULES: {
         readonly title: "The app proxy points at the Source";
         readonly fix: "Point `[app_proxy] url` at the Platform's `/_kit/app-proxy` and turn on `compat: { appProxy: true }`; check that the theme's calls are global actions granted to `unauthenticated` or `shopify-storefront-customers`.";
     };
+    readonly "network-access": {
+        readonly category: "agent";
+        readonly trap: true;
+        readonly title: "The storefront's network access is not declared for the Platform";
+        readonly fix: "Shopify refuses the config deploy of a storefront app without it, and the cutover is a config deploy. In each Shopify config, list in `[network_access] allowed_sources` every external host the App's storefront code loads from or calls, with the Platform's address in place of the Source's. Read that code to make the list: an empty one states that nothing external is used.";
+    };
     readonly "source-dependency": {
         readonly category: "agent";
         readonly title: "A package from the Source";

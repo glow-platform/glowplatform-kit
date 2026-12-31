@@ -307,8 +307,9 @@ and so does `--env dev` when there is a dev config.
 **On Gadget.** Shopify sent the merchant and the webhooks to Gadget.
 
 **On the Kit.** The port's rewrite of the config takes the Gadget host out.
-Other places that name it (`[network_access]`, an app proxy, an extension) are
-[`source-host`](#source-host) and [`app-proxy-source`](#app-proxy-source).
+Other places that name it are [`network-access`](#network-access) (the
+`[network_access]` table), [`app-proxy-source`](#app-proxy-source) (an app
+proxy) and [`source-host`](#source-host) (an extension).
 
 **Fix.** Nothing beyond [`shopify-config`](#shopify-config).
 
@@ -855,6 +856,47 @@ calls is a global action granted to `unauthenticated` or
 
 **Verify.** A test calls the proxy door with a signed query and checks the
 answer, and one with a bad signature gets 401.
+
+### `network-access`
+
+**Find it.** Assess prints each `shopify.app*.toml` with no `[network_access]
+allowed_sources` when the App has a theme app extension, an app proxy, or the
+`write_themes`, `write_script_tags` or `write_open_pixels` scope. It also prints
+a `[network_access]` table that names the Gadget host.
+
+**On Gadget.** The App may have been released before Shopify asked for this. Since
+December 8, 2026 Shopify refuses the config deploy of such an app without the
+list ([Shopify's rules](https://shopify.dev/docs/apps/build/security/storefront/declare-network-access)).
+Shopify exempts a custom app installed only on stores in its own organization;
+assess cannot see where an App is installed, so it reports those too.
+
+**On the Kit.** The cutover changes the App's address with a config deploy, so a
+missing list would stop it part way. `glow migrate cutover --plan-only` says
+`NOT` until the list is there. The port never writes it: an empty list
+states that the storefront code uses nothing external, and only
+someone who has read that code can say so.
+
+**Fix.** Read the theme app extension's Liquid and its `assets`, the pages the app
+proxy returns, any script tag and any web pixel. List every external server they
+load from or call, with the Platform's address where the Gadget host was:
+
+```toml
+[network_access]
+allowed_sources = [
+  "https://<the App's address>",
+  "https://cdn.example.com",
+]
+```
+
+A WebSocket needs its own `wss://` entry. Leave out what Shopify serves (the
+extension's `assets`), the app proxy's own URL, and servers only the admin calls.
+Pages that customers are sent to go in `allowed_navigation_hosts`, which is
+optional. A dev config lists the dev App's address.
+
+**Verify.** Run `glow-kit port` again: the box is ticked, unless `PORTING.md` was
+edited by hand. Then use each storefront feature on a dev store that has Shopify's
+"Network access testing" preview, and check that the browser console shows no
+Content Security Policy warning for one of the App's servers.
 
 ### `source-dependency`
 
