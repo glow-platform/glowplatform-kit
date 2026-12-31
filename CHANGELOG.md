@@ -6,6 +6,18 @@ lockfile still installs.
 
 Versions before 0.8.3 are described in their commit messages; this file starts at 0.8.3.
 
+## 0.29.3 (2026-12-30)
+
+A patch release: only `glow-kit compare` changes, and nothing an App reads or writes. No schema change.
+
+### Fixed
+
+- **A leftover of a record deleted in Gadget no longer fails the compare**. The export leaves out a row whose `belongsTo` parent is missing
+  and records it in `kit.export_orphan`; the compare did not read that table, so each one was an unexplained difference (exit 4). It is
+  now `orphaned`, an explained bucket, when the export's last pass recorded the missing parent, Gadget's row still names it, and
+  Gadget's own list of the parent's model does not hold it. A parent Gadget still has, or whose list was not read, leaves the row
+  `different`. The report's `buckets` gain an `orphaned` count.
+
 ## 0.29.2 (2026-12-30)
 
 A patch release: only `glow-kit export` changes, and nothing an App reads or writes. The one schema change is a column on

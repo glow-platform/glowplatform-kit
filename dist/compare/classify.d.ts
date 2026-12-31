@@ -1,6 +1,6 @@
 import type { Manifest } from "../codegen/types.js";
 import type { Database } from "../db/database.js";
-export declare const BUCKETS: readonly ["redacted", "kit_created", "kit_changed", "gadget_changed", "conflict", "kept_newer", "different"];
+export declare const BUCKETS: readonly ["redacted", "orphaned", "kit_created", "kit_changed", "gadget_changed", "conflict", "kept_newer", "different"];
 export type Bucket = (typeof BUCKETS)[number];
 /** The buckets that do not explain a difference: they count toward exit 4. */
 export declare const UNEXPLAINED: ReadonlySet<Bucket>;
@@ -25,6 +25,8 @@ export interface RowFacts {
     platformUpdatedAt?: number | null;
     /** kit.export_conflict's reason for the row, if any. */
     conflict: string | null;
+    /** The export left the row out for a missing parent, and Gadget has no such parent either (run.ts, parentGone). */
+    parentGone?: boolean;
     /** Each side's shopifyUpdatedAt, epoch ms (Shopify models), for kept_newer. */
     gadgetShopifyUpdatedAt?: number | null;
     platformShopifyUpdatedAt?: number | null;
@@ -34,12 +36,12 @@ export interface ModelLedger {
     redactedShops: ReadonlyMap<string, number>;
     /** When the import last finished (or last moved) for the model, epoch ms. */
     importedAt: number | null;
-    /** False when the ledger is missing, unreadable or does not check out for the model: then only `redacted` and `kit_created` explain a row. */
+    /** False when the ledger is missing, unreadable or does not check out for the model: then only `redacted`, `orphaned` and `kit_created` explain a row. */
     available: boolean;
     /**
      * True when kit.export_row can be asked whether the export saw a row (the
      * tables exist and kit.export_progress has rows for the App), even if the
-     * model's digests are not trusted: enough for kit_created and kept_newer.
+     * model's digests are not trusted: enough for orphaned, kit_created and kept_newer.
      */
     rows?: boolean;
     /**
@@ -60,14 +62,22 @@ export declare function loadLedger(db: Database, app: string): Promise<{
     available: boolean;
     reason?: string;
 }>;
-/** Per row of `ids`: its ledger row, its conflict, and its rowDigest on the Platform now. One read-only transaction. */
-export declare function rowLedger(db: Database, manifest: Manifest, app: string, model: string, ids: string[]): Promise<Map<string, {
+/** A parent the export's last pass found missing for a row (kit.export_orphan). */
+export interface OrphanNote {
+    field: string;
+    parentModel: string;
+    parentId: string;
+}
+export interface RowLedger {
     ledger: {
         digest: string | null;
     } | null;
     platformDigest: string | null;
     conflict: string | null;
-}>>;
+    orphan: OrphanNote[];
+}
+/** Per row of `ids`: its ledger row, its conflict, the parents the export found missing, and its rowDigest on the Platform now. One read-only transaction. */
+export declare function rowLedger(db: Database, manifest: Manifest, app: string, model: string, ids: string[]): Promise<Map<string, RowLedger>>;
 /**
  * Check a model's ledger against rows that compared the same on both sides:
  * each such row's rowDigest now must be the ledger's digest. None to check, or

@@ -156,6 +156,7 @@ export async function runCompare(o) {
     ];
     const gadgetRows = new Map();
     const platformRows = new Map();
+    const gadgetIds = new Map();
     const sameIds = new Map();
     const unusable = new Map();
     let current = null;
@@ -255,6 +256,7 @@ export async function runCompare(o) {
                 say(`compare: ${model}: FAILED, the Platform answered ${p.code}`);
                 continue;
             }
+            gadgetIds.set(model, new Set(g.keys()));
             for (const [id, r] of g)
                 if (excluded(meta, r))
                     g.delete(id);
@@ -637,6 +639,11 @@ export async function runCompare(o) {
     for (const [model, l] of Object.entries(ledger.models))
         if (!l.trusted && ledger.available)
             notes.push(`WARNING: ${model}'s differences are not explained: ${l.reason}.`);
+    const parentGone = (model, row, notes) => notes.some((n) => {
+        const rel = manifest.models[model].relations.find((r) => r.kind === "belongsTo" && (r.field === n.field || r.column === n.field));
+        const parents = gadgetIds.get(n.parentModel);
+        return !!rel && rel.model === n.parentModel && !!parents && linkOf(row[rel.column ?? rel.field]) === n.parentId && !parents.has(n.parentId);
+    });
     const details = [];
     const bucketOf = new Map();
     const explainedField = new Map();
@@ -658,6 +665,7 @@ export async function runCompare(o) {
                 platformDigest: f?.platformDigest ?? null,
                 platformUpdatedAt: p ? numOrNull(normaliseValue("dateTime", p.updatedAt)) : null,
                 conflict: f?.conflict ?? null,
+                parentGone: g !== undefined && f !== undefined && parentGone(x.model, g, f.orphan),
                 gadgetShopifyUpdatedAt: g ? numOrNull(normaliseValue("dateTime", g.shopifyUpdatedAt)) : null,
                 platformShopifyUpdatedAt: p ? numOrNull(normaliseValue("dateTime", p.shopifyUpdatedAt)) : null,
             }, l);

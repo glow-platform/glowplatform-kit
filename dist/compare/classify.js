@@ -1,5 +1,5 @@
 import { digestColumns, ledgerDigestOf, planModel, quoteIdent, rowDigest } from "../export/rows.js";
-export const BUCKETS = ["redacted", "kit_created", "kit_changed", "gadget_changed", "conflict", "kept_newer", "different"];
+export const BUCKETS = ["redacted", "orphaned", "kit_created", "kit_changed", "gadget_changed", "conflict", "kept_newer", "different"];
 export const UNEXPLAINED = new Set(["kept_newer", "different"]);
 export const EXPLAINED = new Set(BUCKETS.filter((b) => !UNEXPLAINED.has(b)));
 export function classify(row, ledger) {
@@ -7,6 +7,8 @@ export function classify(row, ledger) {
     if (redactedAt !== undefined && !row.onPlatform && row.gadgetCreatedAt !== null && row.gadgetCreatedAt <= redactedAt)
         return "redacted";
     const rows = ledger.rows ?? ledger.available;
+    if (rows && row.parentGone && row.onGadget && !row.onPlatform && !row.ledger?.digest)
+        return "orphaned";
     if (rows && row.onPlatform && !row.onGadget && row.ledger === null)
         return "kit_created";
     if (rows &&
@@ -62,13 +64,14 @@ export async function loadLedger(db, app) {
 export async function rowLedger(db, manifest, app, model, ids) {
     const out = new Map();
     for (const id of ids)
-        out.set(id, { ledger: null, platformDigest: null, conflict: null });
+        out.set(id, { ledger: null, platformDigest: null, conflict: null, orphan: [] });
     if (!ids.length)
         return out;
     const plan = planModel(manifest, model);
     await db.transaction(async (tx) => {
         await tx.query(`set local timezone = 'UTC'; set local datestyle = 'ISO, YMD'; set local intervalstyle = 'postgres'; set local extra_float_digits = 1`);
         const hasConflicts = (await tx.query(`select to_regclass('kit.export_conflict') is not null as p`)).rows[0]?.p === true;
+        const hasOrphans = (await tx.query(`select to_regclass('kit.export_orphan') is not null as p`)).rows[0]?.p === true;
         const hasCols = (await tx.query(`select exists (select 1 from pg_attribute where attrelid = 'kit.export_row'::regclass and attname = 'digest_columns' and not attisdropped) as p`)).rows[0]?.p === true;
         const nowCols = digestColumns(plan);
         const older = hasCols
@@ -85,6 +88,12 @@ export async function rowLedger(db, manifest, app, model, ids) {
                 const c = await tx.query(`select record_id, reason from kit.export_conflict where app = $1 and model = $2 and record_id = any($3::text[])`, [app, model, chunk]);
                 for (const r of c.rows)
                     out.get(r.record_id).conflict = r.reason;
+            }
+            if (hasOrphans) {
+                const o = await tx.query(`select o.record_id, o.field, o.parent_model, o.parent_id from kit.export_orphan o join kit.export_progress p on p.app = o.app and p.model = o.model
+            where o.app = $1 and o.model = $2 and o.record_id = any($3::text[]) and o.seen_at >= p.started_at`, [app, model, chunk]);
+                for (const r of o.rows)
+                    out.get(r.record_id).orphan.push({ field: r.field, parentModel: r.parent_model, parentId: r.parent_id });
             }
             const d = hasCols
                 ? await tx.query(`select t."id"::text as id, coalesce(${ledgerDigestOf(plan, "t", older)}, 'not recomputable: a column it covered was dropped') as digest from ${quoteIdent(plan.table)} t left join kit.export_row l on l.app = $2 and l.model = $3 and l.record_id = t."id"::text where t."id"::text = any($1::text[])`, [chunk, app, model])
